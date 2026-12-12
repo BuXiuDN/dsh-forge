@@ -1,0 +1,14 @@
+# @kfz/dsh-forge-mode bundle patch.
+# One Host row; the Client half is discovered through package.json `dsh.client`
+# (same shape as the running @kfz/dsh-desktop-notify bundle).
+- insert:
+    - id: forge-mode
+      name: '@kfz/dsh-forge-mode'
+      config:
+        provider: spawn
+        maxParallel: 4
+        maxStages: 12
+        maxRetries: 2
+        autoRetry: true
+        planIdleMinutes: 60
+        enabled: true

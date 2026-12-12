@@ -1,0 +1,108 @@
+# CNB 流水线：CI 检查/测试、PR AI 代码评审、依赖安全扫描
+# 文档：https://docs.cnb.cool/zh/build/configuration.md
+#
+# 说明：
+# - push 到 main：跑完整 CI + 全量安全扫描，并上传报告附件。
+# - PR：跑 CI + AI 代码评审；安全扫描使用 pull_request.target（从目标分支读配置，
+#   不执行 PR 里的不可信配置），只做增量门禁、不上传附件。
+# - 内置的仓库级安全扫描（敏感信息/SCA/License/SBOM）默认开启，与这里互补；
+#   这里额外用 SCA 插件做流水线门禁和报告。
+# - AI 评审允许失败（allowFailure），避免模型/额度问题阻断 PR；需要强制门禁时删掉它。
+
+main:
+  # ---------------------------------------------------------------------------
+  # push 到 main：CI + 全量安全扫描
+  # ---------------------------------------------------------------------------
+  push:
+    # 锚点 ci-pipeline：PR 复用同一份 CI 配置，只在这里修改。
+    - &ci-pipeline
+      name: ci
+      docker:
+        image: node:22
+      stages:
+        - name: check
+          script: npm run check
+        - name: secret-scan
+          script: npm run scan-secrets
+        - name: test
+          script: npm test
+        - name: package-check
+          script: npm run package-check
+
+    - name: security-full
+      stages:
+        - name: sca-vulnerability
+          image: cnbcool/sca-vulnerability:latest
+          timeout: 30m
+          settings:
+            scanMode: full
+            failOnSeverity: high
+            publish: true
+        - name: sca-license
+          image: cnbcool/sca-license:latest
+          timeout: 30m
+          settings:
+            scanMode: full
+            failOnSeverity: high
+            publish: true
+        - name: sca-sbom
+          image: cnbcool/sca-sbom:latest
+          timeout: 30m
+          settings:
+            scanMode: full
+            format: cyclonedx-json
+            publish: true
+
+  # ---------------------------------------------------------------------------
+  # PR：CI + AI 代码评审
+  # ---------------------------------------------------------------------------
+  pull_request:
+    # 与 push 的 ci 完全相同，通过 YAML 锚点复用。
+    - *ci-pipeline
+
+    - name: ai-review
+      allowFailure: true
+      docker:
+        image: cnbcool/default-npc:latest
+      stages:
+        - name: ai-review
+          type: npc:go
+          timeout: 30m
+          options:
+            systemPrompt: |
+              你是一名严格的代码审查员，审查 DSH 插件（Node.js/ESM）的 PR。
+              重点检查：边界条件、错误处理、并发与状态一致性、API 契约、测试覆盖、
+              安全与隐私、文档与实现是否一致。
+              只报告真实问题，按严重级别排序，给出文件/行号与修复建议；不要复述代码。
+              审查后使用 CNB CLI/Skill 将结论发布为 PR 评论；如果无法发布，将完整结论输出到日志。
+            userPrompt: |
+              审查本次 PR 相对目标分支的代码变更。列出：
+              1) 必须修复的问题；
+              2) 建议改进；
+              3) 测试缺口；
+              4) 结论（可合并/需修改）。
+              如果没有发现问题，明确说明。
+            maxTurns: 40
+            maxCredits: 50
+
+  # ---------------------------------------------------------------------------
+  # PR：依赖安全增量扫描（目标分支配置，避免执行 PR 中的不可信配置）
+  # ---------------------------------------------------------------------------
+  pull_request.target:
+    - name: security-diff
+      stages:
+        - name: sca-vulnerability
+          image: cnbcool/sca-vulnerability:latest
+          timeout: 30m
+          settings:
+            failOnSeverity: high
+        - name: sca-license
+          image: cnbcool/sca-license:latest
+          timeout: 30m
+          settings:
+            failOnSeverity: high
+        - name: sca-sbom
+          image: cnbcool/sca-sbom:latest
+          timeout: 30m
+          settings:
+            scanMode: diff

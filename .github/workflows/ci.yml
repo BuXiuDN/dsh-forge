@@ -1,0 +1,33 @@
+name: Local validation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        # Same argument handling on both OSes (PowerShell may drop the `--` separator).
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Each step runs exactly once: `npm run pack` would repeat check and scan-secrets,
+      # and coverage already runs the full test suite.
+      - run: npm run check
+      - run: npm run scan-secrets
+      - run: npm run coverage
+      # `package-check -- --write` validates the file whitelist and writes dist/*.tgz.
+      - run: npm run package-check -- --write
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: dsh-forge-mode-tgz
+          path: dist/*.tgz
+          if-no-files-found: error

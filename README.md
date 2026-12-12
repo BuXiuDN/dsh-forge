@@ -1,0 +1,109 @@
+# DSH Forge
+
+**让 DeepSeek Harness（DSH）桌面端先给出可编辑的阶段计划，再按你确认的方案执行。** 你可以决定跑哪些阶段、各阶段用什么模型、什么算交付完成，然后在同一会话里跟踪进度、查看子会话和验收结果。
+
+Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。插件版本为 `0.2.0`，已在 **Windows 上的 DSH Desktop `0.2.2-rc.5`** 完成主流程验收；其他宿主版本和平台未做同等桌面验证。
+
+## 适合什么任务？
+
+- **能分步骤验收的工作**：例如先定位改动点，再实现，再按清单验证。确认卡能编辑阶段标题、指令和验收项，按依赖勾选阶段，或为各阶段选模型。
+- **需要跟踪的并行工作**：依赖满足的独立阶段可以并行，重叠写入会排队。进度卡可查看阶段状态、检查结果和对应子会话。
+- **需要补测或重复执行的工作**：小结列出交付、检查与遗留项，可接受、补测或选择阶段返工。已接受的计划可以另存本机模板，复用仍需重新确认。
+
+## 安装
+
+打开 **DSH 桌面端 → 插件 → 添加插件**，任选一种来源：
+
+| 来源 | 在「添加插件」填写 |
+|---|---|
+| 可读的 CNB 仓库 | `git+https://cnb.cool/BuXiuDN/dsh-forge.git`（保留 `git+`；仓库私有时需具备读取权限和相应 Git 凭据） |
+| 已下载的安装包 | 文件 `kfz-dsh-forge-mode-0.2.0.tgz` 的绝对路径（维护者可用 `npm run pack` 从源码生成） |
+| 本地源码 | 插件源码目录的绝对路径，建议与任务工作区分开 |
+
+核对包名 `@kfz/dsh-forge-mode`，按桌面提示安装、启用或重启。使用桌面插件管理器时，不需要自行运行 `pnpm` 或修改 DSH 安装目录。升级前先结束运行中的 Forge 任务，再通过插件页卸载旧包、安装新包。
+
+## 第一次使用
+
+1. 在一个不含敏感数据的 demo 工作区打开**根会话**，选一个可用模型并输入：
+
+   ```text
+   /forge 只读检查这个 demo：第一阶段列出测试命令，第二阶段列出主要模块。每阶段注明文件位置，不改文件、不运行命令。
+   ```
+
+2. 在确认卡核对依赖、写入范围和验收项。可以勾选阶段、编辑指令或换模型；增删阶段或调整依赖时，点「重新规划」并填写反馈。预检通过后，点击 **开始执行**。
+3. 从进度卡查看检查和子会话。若实际模型与预选不符，可接受实际模型或按原路由重试。执行结束后查看小结，选择接受、选模补测或勾选阶段返工。**接受只结束本轮，不关闭 Forge**；试用结束后输入 `/forge off`。
+
+| 命令 | 用途 |
+|---|---|
+| `/forge <需求>` | 开启 Forge，并提交本轮需求 |
+| `/forge status` | 查看当前进度、原因和下一步 |
+| `/forge doctor` | 检查插件就绪状态、通信和写入租约 |
+| `/forge help` | 查看完整命令与处理选项 |
+| `/forge use "模板名称"` | 在空闲根会话加载本机模板草稿，确认前不执行 |
+| `/forge off` | 关闭 Forge 模式 |
+
+## 使用边界
+
+- 子代理共用任务工作目录；写入范围用于调度，**不是文件权限隔离**。Forge 不替代 DSH 的权限与审批。阶段报告是验收线索，不替代人工审查或独立测试。
+- 检查未通过不等于阶段执行失败。默认只标记需处理，不暂停下游；可在 **设置 → Forge 模式** 开启「检查未通过时暂停下游」。执行异常则可能按预算重试。
+- 卡片不可用时，若宿主提供通用问答，可用文字处理相应决策；文字确认不支持逐阶段选模。先用 `/forge status` 和 `/forge doctor` 诊断。
+- 任务文档默认关闭。开启后会写入任务项目的 `docs/forge-runs/<planId>/`，提交前应核对内容。Forge 不提供独立的 Windows 通知、跨会话进度或按阶段用量统计。
+
+## 配置参考
+
+常用选项可在 **设置 → Forge 模式** 修改。高级配置位于 `$DSH_HOME/storages/dsh-forge/config.json`（`DSH_HOME` 默认 `~/.dsh`）。
+
+| 配置项 | 默认值 | 范围与含义 |
+|---|---|---|
+| `version` | `2` | 配置格式版本 |
+| `enabled` | `true` | 是否允许开启 Forge |
+| `provider` | `spawn` | 子代理后端 `spawn` / `fork`，与模型 provider 区分 |
+| `maxParallel` | `4` | 同时执行的阶段数，1–8 |
+| `maxStages` | `12` | 初始阶段计划上限，2–12 |
+| `maxRetries` | `2` | 0–5；每阶段手动和自动共享的总重试预算。自动次数另取 `min(maxRetries, 2)`，实际尝试至多 maxRetries + 1 次 |
+| `autoRetry` | `true` | 是否自动重试执行异常和意外中断；旧配置缺少此项时默认开启 |
+| `gateOnFailedChecks` | `false` | 阶段有未通过的检查或没有结构化报告时（`needs_attention`）是否暂停下游阶段和小结，等待继续、重跑或跳过；关闭时只标记，不阻塞。可在 Forge 设置页开关，在进度卡或用根会话命令处理待决定阶段 |
+| `planIdleMinutes` | `60` | 待确认计划过期时间，5–1440 分钟 |
+| `artifacts` | `{"enabled":false,"dir":"docs/forge-runs"}` | 任务文档开关与业务项目内的相对输出目录 |
+| `memory` | `{"stages":[],"roles":{}}` | 确认计划时记住的阶段模型与验收标准（按阶段 id/标题和角色），供下次计划预填；由 Host 维护 |
+| `presets` | `{"economy":null,"balanced":null,"quality":null}` | 省钱 / 均衡 / 质量三档预设模型路由；每档为 `{provider,model,reasoningEffort?}` 或 `null`（未配置）；可在 Forge 设置页保存或清除单档预设 |
+
+<details>
+<summary>默认配置 JSON（高级）</summary>
+
+<!-- config-defaults:start -->
+```json
+{
+  "version": 2,
+  "enabled": true,
+  "provider": "spawn",
+  "maxParallel": 4,
+  "maxStages": 12,
+  "maxRetries": 2,
+  "autoRetry": true,
+  "gateOnFailedChecks": false,
+  "planIdleMinutes": 60,
+  "artifacts": { "enabled": false, "dir": "docs/forge-runs" },
+  "memory": { "stages": [], "roles": {} },
+  "presets": { "economy": null, "balanced": null, "quality": null }
+}
+```
+<!-- config-defaults:end -->
+
+</details>
+
+## 文档与开发
+
+遇到问题请看[排障指南](TROUBLESHOOTING.md)，版本差异见[变更记录](CHANGELOG.md)。源码仓库根目录的 `DEVELOPMENT.md` 说明了架构、提交范围和打包流程。
+
+本地开发使用 Node.js 22 或以上版本；离线测试不启动 DSH，也不调用模型：
+
+```sh
+npm run check
+npm test
+npm run package-check
+```
+
+## 许可证
+
+[MIT](LICENSE)。
