@@ -5,7 +5,7 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
 
-**简体中文** · [English](README.en.md) · [下载 v0.2.0](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0)
+**简体中文** · [English](README.en.md) · 下载 v0.2.0：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.0)
 
 Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。插件版本为 `0.2.0`，已在 **Windows 上的 DSH Desktop `0.2.2-rc.5`** 完成主流程验收；其他宿主版本和平台未做同等桌面验证。
 
@@ -22,8 +22,8 @@ Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。插件�
 | 来源 | 在「添加插件」填写 |
 |---|---|
 | GitHub 仓库 | `git+https://github.com/BuXiuDN/dsh-forge.git`（跟随主线，保留 `git+`） |
-| 可读的 CNB 仓库 | `git+https://cnb.cool/BuXiuDN/dsh-forge.git`（保留 `git+`；仓库私有时需具备读取权限和相应 Git 凭据） |
-| 已下载的安装包 | 从 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0) 下载 `kfz-dsh-forge-mode-0.2.0.tgz`，填写文件的绝对路径，不要选 Source code（维护者可用 `npm run pack` 从源码生成） |
+| CNB 仓库 | `git+https://cnb.cool/BuXiuDN/dsh-forge.git`（跟随主线，保留 `git+`） |
+| 已下载的安装包 | 从 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0) 或 [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.0) 下载 `kfz-dsh-forge-mode-0.2.0.tgz`，填写文件的绝对路径，不要选 Source code（维护者可用 `npm run pack` 从源码生成） |
 | 本地源码 | 插件源码目录的绝对路径，建议与任务工作区分开 |
 
 核对包名 `@kfz/dsh-forge-mode`，按桌面提示安装、启用或重启。使用桌面插件管理器时，不需要自行运行 `pnpm` 或修改 DSH 安装目录。升级前先结束运行中的 Forge 任务，再通过插件页卸载旧包、安装新包。
