@@ -18,7 +18,7 @@
 
 把每个提交都视为公开内容。只提交以下文件：
 
-- 文档与许可：`README.md`、`LICENSE`、`CHANGELOG.md`、`TROUBLESHOOTING.md`、`DEVELOPMENT.md`。快速入门合入 README，不另建文档。
+- 文档与许可：`README.md`、`README.en.md`、`LICENSE`、`CHANGELOG.md`、`TROUBLESHOOTING.md`、`DEVELOPMENT.md`。安装、使用边界或兼容性变更时同步两种语言的 README，不另建快速入门。
 - 插件：`lib/`、`locale/`、`package.json`、`cordis.patch.yml`、`icon.svg`。
 - 工程：`scripts/`、`test/`（仅合成数据）、`.gitignore`、`.cnb.yml`、`.github/workflows/ci.yml`。
 

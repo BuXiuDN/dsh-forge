@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 
 // This is a repository policy, not the smaller runtime package manifest.
-const documents = ['README.md', 'LICENSE', 'CHANGELOG.md', 'TROUBLESHOOTING.md', 'DEVELOPMENT.md']
+const documents = ['README.md', 'README.en.md', 'LICENSE', 'CHANGELOG.md', 'TROUBLESHOOTING.md', 'DEVELOPMENT.md']
 const fixed = new Set([...documents, '.gitignore', '.cnb.yml', '.github/workflows/ci.yml',
   'package.json', 'cordis.patch.yml', 'icon.svg', 'test/resolve-hooks.mjs',
   'test/bench-artifacts.mjs', 'test/bench-client.mjs'])

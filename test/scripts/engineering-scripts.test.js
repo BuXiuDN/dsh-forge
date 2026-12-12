@@ -114,7 +114,7 @@ test('DSH peer dependencies use the same bounded range as engines.dsh', async ()
   assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0')
 })
 
-const publicDocs = ['README.md', 'LICENSE', 'CHANGELOG.md', 'TROUBLESHOOTING.md', 'DEVELOPMENT.md']
+const publicDocs = ['README.md', 'README.en.md', 'LICENSE', 'CHANGELOG.md', 'TROUBLESHOOTING.md', 'DEVELOPMENT.md']
 const localFiles = ['docs/acceptance/notes.md', 'docs/repairs/baseline.js', 'docs/incidents/tool.mjs',
   'docs/optimization/screenshots/demo.png', 'docs/validation.md', 'AGENTS.md', 'CLAUDE.md',
   'notes.md', '.local/report.json', 'test/screen.png', 'dist/package.tgz', '.env', 'client.log']
