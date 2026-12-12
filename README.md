@@ -3,6 +3,8 @@
 DSH Forge — An independent plugin for DeepSeek Harness with editable stage plans, per-stage model selection, parallel execution, and acceptance checks.<br>
 DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计划、逐阶段选择模型、并行执行和验收检查。
 
+项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
+
 **简体中文** · [English](README.en.md) · [下载 v0.2.0](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0)
 
 Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。插件版本为 `0.2.0`，已在 **Windows 上的 DSH Desktop `0.2.2-rc.5`** 完成主流程验收；其他宿主版本和平台未做同等桌面验证。
