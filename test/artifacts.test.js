@@ -405,7 +405,8 @@ test('custom relative export directories are isolated and unsafe directories are
   const input = { workspace, sessionId: 's1', state: stateFor() }
   const result = await store.writeSnapshot({ ...input, artifacts: { dir: '.forge\\runs' } })
   assert.equal(result.ok, true, result.error)
-  assert.equal(result.directory, path.join(workspace, '.forge/runs/plan-one'))
+  // Windows may provide an 8.3 alias for the temporary workspace.
+  assert.equal(result.directory, path.join(await fs.realpath(workspace), '.forge/runs/plan-one'))
   for (const dir of ['../outside', '/absolute', 'C:\\outside', 'docs/../other', 'docs//other', 'CON/export', 'docs/name.']) {
     const invalid = await store.writeSnapshot({ ...input, artifacts: { dir } })
     assert.equal(invalid.ok, false, dir)
