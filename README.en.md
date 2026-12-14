@@ -5,11 +5,11 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
 
-[简体中文](README.md) · **English** · Download released v0.2.1: [GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.1) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.1)
+[简体中文](README.md) · **English** · Download v0.2.2: [GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.2) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.2)
 
 Forge lets you review a plan before any stage starts. Choose the stages to run, edit their instructions and acceptance criteria, and assign a model to each one. Follow progress in the same conversation, inspect individual subagent sessions, then accept the result or ask for more work.
 
-This is an independent third-party plugin, not an official DeepSeek component. **On DSH Desktop `0.3.0-rc.2`, use Forge `0.2.2` from the main branch or a local build**; the released `v0.2.1` package above supports up to `0.3.0-rc.1`. Forge `0.2.2` accepts DSH `0.3.0-rc.1` through the `0.3.x` line and keeps support for older `0.2.2-rc.5` and later hosts. It was tested for loading and session writes against host modules from `0.2.2-rc.5`, `0.3.0-rc.1` and `0.3.0-rc.2`; the `0.3.0-rc.2` desktop panel has not been tested yet. Windows desktop verification covers component startup and settings retrieval on `0.3.0-rc.1`. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**.
+This is an independent third-party plugin, not an official DeepSeek component. **On DSH Desktop `0.3.0-rc.2`, upgrade to Forge `0.2.2`**. Forge `0.2.2` accepts DSH `0.3.0-rc.1` through the `0.3.x` line and keeps support for older `0.2.2-rc.5` and later hosts. It was tested for loading and session writes against host modules from `0.2.2-rc.5`, `0.3.0-rc.1` and `0.3.0-rc.2`, and manually tested on Windows with DSH Desktop `0.3.0-rc.2`. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**.
 
 ## Install
 
@@ -17,7 +17,7 @@ In DSH Desktop, open **Plugins → Add plugin**. Choose one source:
 
 | Source | What to enter |
 |---|---|
-| Release package | Download `kfz-dsh-forge-mode-0.2.1.tgz` from [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.1) or [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.1) and enter its absolute path. Do not use the automatically generated source archives. |
+| Release package | Download `kfz-dsh-forge-mode-0.2.2.tgz` from [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.2) or [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.2) and enter its absolute path. Do not use the automatically generated source archives. |
 | GitHub main branch | `git+https://github.com/BuXiuDN/dsh-forge.git` — keep the `git+` prefix. |
 | CNB main branch | `git+https://cnb.cool/BuXiuDN/dsh-forge.git` — keep the `git+` prefix. |
 | Local checkout | The absolute path to the source directory, preferably separate from your task workspace. |
