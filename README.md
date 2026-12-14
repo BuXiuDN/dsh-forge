@@ -5,9 +5,9 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
 
-**简体中文** · [English](README.en.md) · 下载 v0.2.1：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.1) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.1)
+**简体中文** · [English](README.en.md) · 下载已发布 v0.2.1：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.1) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.1)
 
-Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。**使用 DSH Desktop `0.3.0-rc.1` 时，请升级到 Forge `0.2.1`**，以修复插件无法加载和设置页返回 `HTTP 503` 的问题。`0.2.1` 已在 `0.2.2-rc.5` 和 `0.3.0-rc.1` 的宿主模块上验证加载与会话写入。Windows 桌面验证覆盖 `0.3.0-rc.1` 上的组件启用和设置读取。完整任务流程曾在 Forge `0.2.0` 与 DSH Desktop `0.2.2-rc.5` 上验证。
+Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。**使用 DSH Desktop `0.3.0-rc.2` 时，请使用主线源码或本地构建的 Forge `0.2.2`**；上方已发布的 `v0.2.1` 仅支持到 `0.3.0-rc.1`。`0.2.2` 的兼容范围覆盖从 `0.3.0-rc.1` 开始的整个 `0.3.x` 系列，并保留对 `0.2.2-rc.5` 起旧版的支持。已在 `0.2.2-rc.5`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 的宿主模块上验证加载与会话写入；`0.3.0-rc.2` 的桌面面板尚未实测。Windows 桌面验证覆盖 `0.3.0-rc.1` 上的组件启用和设置读取，完整任务流程曾在 Forge `0.2.0` 与 DSH Desktop `0.2.2-rc.5` 上验证。
 
 ## 适合什么任务？
 

@@ -5,11 +5,11 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
 
-[简体中文](README.md) · **English** · Download v0.2.1: [GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.1) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.1)
+[简体中文](README.md) · **English** · Download released v0.2.1: [GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.1) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.1)
 
 Forge lets you review a plan before any stage starts. Choose the stages to run, edit their instructions and acceptance criteria, and assign a model to each one. Follow progress in the same conversation, inspect individual subagent sessions, then accept the result or ask for more work.
 
-This is an independent third-party plugin, not an official DeepSeek component. **On DSH Desktop `0.3.0-rc.1`, upgrade to Forge `0.2.1`** to fix plugin startup failures and `HTTP 503` errors on the settings page. Forge `0.2.1` was tested for loading and session writes against host modules from `0.2.2-rc.5` and `0.3.0-rc.1`. On Windows with DSH Desktop `0.3.0-rc.1`, the component started and its settings loaded. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**. Other platforms and host versions have not had the same desktop testing.
+This is an independent third-party plugin, not an official DeepSeek component. **On DSH Desktop `0.3.0-rc.2`, use Forge `0.2.2` from the main branch or a local build**; the released `v0.2.1` package above supports up to `0.3.0-rc.1`. Forge `0.2.2` accepts DSH `0.3.0-rc.1` through the `0.3.x` line and keeps support for older `0.2.2-rc.5` and later hosts. It was tested for loading and session writes against host modules from `0.2.2-rc.5`, `0.3.0-rc.1` and `0.3.0-rc.2`; the `0.3.0-rc.2` desktop panel has not been tested yet. Windows desktop verification covers component startup and settings retrieval on `0.3.0-rc.1`. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**.
 
 ## Install
 
