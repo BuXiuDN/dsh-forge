@@ -7,7 +7,7 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 **简体中文** · [English](README.en.md) · 下载 v0.2.0：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.0)
 
-Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。插件版本为 `0.2.0`，已在 **Windows 上的 DSH Desktop `0.2.2-rc.5`** 完成主流程验收；其他宿主版本和平台未做同等桌面验证。
+Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。**DSH Desktop `0.3.0-rc.1` 请使用 Forge `0.2.1` 源码或对应的本地安装包**。上方 `0.2.0` 发布包不支持新版会话接口。`0.2.1` 已在 `0.2.2-rc.5` 和 `0.3.0-rc.1` 的宿主模块上验证加载与会话写入。Windows 桌面验证覆盖 `0.3.0-rc.1` 上的组件启用和设置读取。完整任务流程曾在 Forge `0.2.0` 与 DSH Desktop `0.2.2-rc.5` 上验证。
 
 ## 适合什么任务？
 

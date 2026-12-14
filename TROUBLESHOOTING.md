@@ -1,10 +1,12 @@
 # 排障
 
-适用插件 0.2.0。先查看「插件」页、Forge 设置页与卡片诊断；保存最小错误摘录和版本，不发送 cookies、访问令牌或完整个人日志。
+适用插件 0.2.0 和 0.2.1。先查看「插件」页、Forge 设置页与卡片诊断；保存最小错误摘录和版本，不发送 cookies、访问令牌或完整个人日志。
 
 ## 安装或升级失败
 
-在 DSH 桌面客户端「插件 → 添加插件」填写真实的本地 `.tgz`、目录绝对路径，或 Git 地址 `git+https://github.com/BuXiuDN/dsh-forge.git`。使用 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0) 时，请下载 `kfz-dsh-forge-mode-0.2.0.tgz`，而不是 GitHub 自动生成的源码归档。Git 地址必须带 `git+` 前缀；裸 `https://...` 会被 pnpm 当成 tarball。仓库私有时，安装方需具备读取权限并配置相应的 Git 凭据；也可以用本地安装包。桌面 profile 由客户端管理。安装器若显示不兼容、脚本审批或需要重启，按其具体提示处理。第三方插件升级通过客户端卸载再安装，先停止运行任务。插件目标是 DSH 0.2.2-rc.5；更高版本不等于已验证兼容。
+在 DSH 桌面客户端「插件 → 添加插件」填写真实的本地 `.tgz`、目录绝对路径，或 Git 地址 `git+https://github.com/BuXiuDN/dsh-forge.git`。使用 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.0) 时，请下载 `kfz-dsh-forge-mode-0.2.0.tgz`，而不是 GitHub 自动生成的源码归档。Git 地址必须带 `git+` 前缀；裸 `https://...` 会被 pnpm 当成 tarball。仓库私有时，安装方需具备读取权限并配置相应的 Git 凭据；也可以用本地安装包。桌面 profile 由客户端管理。安装器若显示不兼容、脚本审批或需要重启，按其具体提示处理。第三方插件升级通过客户端卸载再安装，先停止运行任务。
+
+升级到 DSH Desktop `0.3.0-rc.1` 后，如果 Forge `0.2.0` 已启用却显示「未运行」，或报错找不到 `appendPluginRecord`，请换用 `0.2.1` 的源码或本地安装包。该版本会从新版宿主的 `dsh-session-store` 读取会话写入接口，同时保留旧版入口。如果组件显示「运行中」但设置页显示 `HTTP 503`，请确认已使用包含新版请求校验适配的 `0.2.1`，结束正在执行的任务后重新启用组件，再打开「设置 → Forge 模式」检查配置能否读取。可用 `/forge doctor` 进一步诊断。无需清空会话或重装桌面端。
 
 如果桌面卸载时报 `MODULE_NOT_FOUND`，且路径以 `resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs` 结尾，先检查插件是否仍在列表：失败可能只关闭了组件。如条目仍在，可重新启用并核对「运行中」。这是宿主运行时入口缺失，重打 Forge 包不能补齐；应先修复 DSH 桌面安装，再从插件管理器重试。不要手工删除插件目录或会话来替代卸载。
 

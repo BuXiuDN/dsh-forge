@@ -107,11 +107,12 @@ test('repository passes its own lint', async () => {
 
 test('DSH peer dependencies use the same bounded range as engines.dsh', async () => {
   const pkg = JSON.parse(await read('package.json'))
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.5 <0.3.0')
-  for (const name of ['session', 'llm', 'tools', 'typert-protocol']) {
+  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.5 <0.3.0-0 || 0.3.0-rc.1')
+  for (const name of ['session', 'session-store', 'llm', 'tools', 'typert-protocol']) {
     assert.equal(pkg.peerDependencies[`@deepseek-ai/dsh-${name}`], pkg.engines.dsh)
   }
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || ~4.2.0')
+  assert.equal(pkg.peerDependenciesMeta['@deepseek-ai/dsh-session-store'].optional, true)
 })
 
 const publicDocs = ['README.md', 'README.en.md', 'LICENSE', 'CHANGELOG.md', 'TROUBLESHOOTING.md', 'DEVELOPMENT.md']

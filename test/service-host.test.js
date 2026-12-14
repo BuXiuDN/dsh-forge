@@ -6,11 +6,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 // Exact peers resolve to the unit doubles in test/fixtures/host.
-register('./resolve-hooks.mjs', import.meta.url)
+register('./resolve-hooks.mjs', import.meta.url, { data: { splitSession: true } })
 const { ForgeModeService } = await import('../lib/service.js')
 const plugin = await import('../lib/index.js')
 const { Service } = await import('@deepseek-ai/cordis')
-const { appendPluginRecord } = await import('@deepseek-ai/dsh-session')
+const { appendPluginRecord } = await import('@deepseek-ai/dsh-session-store')
 const { createAgent, createHostContext, createSession } = await import('./fixtures/host/runtime.mjs')
 import { ForgeScheduler } from '../lib/scheduler.js'
 import { ForgeArtifactStore } from '../lib/artifacts.js'
@@ -189,6 +189,7 @@ test('init registers the projection, policy, listeners, tools, commands, typert 
   assert.ok(registrations.typert[0].invocations.length > 0)
   assert.equal(registrations.routes[0].path, '/dsh-forge')
   assert.equal(registrations.routes[0].kind, 'prefix')
+  assert.equal(registrations.routes[0].auth, 'required')
 
   const [section] = host.sections
   assert.equal(section.name, 'forge:policy')
@@ -725,6 +726,29 @@ test('models and modelInfo degrade per provider instead of failing the catalog',
   delete services.llm
   assert.equal((await service.models(agent)).unsupported, true)
   assert.match((await service.modelInfo(agent, 'p', 'm')).error, /routing|model/i)
+})
+
+test('DSH 0.3 passes the authenticated peer through the registered settings route', async () => {
+  let route
+  const services = {
+    connection: { admit: () => assert.fail('the web server already admitted the request') },
+    webServer: { register(spec) { route = spec; return () => {} } },
+  }
+  const { service } = await boot({ services })
+  const peer = { principal: { kind: 'owner' }, signal: new AbortController().signal }
+  const request = async (method, identity) => {
+    const req = Readable.from([Buffer.from(JSON.stringify({ patch: { maxParallel: 2 } }))])
+    Object.assign(req, { method, url: '/dsh-forge/config', headers: { 'content-type': 'application/json' }, socket: { remoteAddress: '127.0.0.1' } })
+    const res = { writeHead(status) { this.status = status }, end(body) { this.value = JSON.parse(body) } }
+    await route.handler(req, res, identity)
+    return res
+  }
+  const before = service.config().maxParallel
+  assert.equal((await request('GET', peer)).value.maxParallel, before)
+  assert.equal((await request('POST', undefined)).status, 403)
+  assert.equal(service.config().maxParallel, before)
+  assert.equal((await request('POST', peer)).status, 200)
+  assert.equal((await request('GET', peer)).value.maxParallel, 2)
 })
 
 test('HTTP config, hello and health routes read and persist through the real config store', async () => {

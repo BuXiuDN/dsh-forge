@@ -9,7 +9,7 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 Forge lets you review a plan before any stage starts. Choose the stages to run, edit their instructions and acceptance criteria, and assign a model to each one. Follow progress in the same conversation, inspect individual subagent sessions, then accept the result or ask for more work.
 
-This is an independent third-party plugin, not an official DeepSeek component. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**. Other platforms and host versions have not had the same desktop testing.
+This is an independent third-party plugin, not an official DeepSeek component. **For DSH Desktop `0.3.0-rc.1`, use the Forge `0.2.1` source or a local package built from it.** The `0.2.0` downloads above use the old session API. Forge `0.2.1` was tested for loading and session writes against host modules from `0.2.2-rc.5` and `0.3.0-rc.1`. On Windows with DSH Desktop `0.3.0-rc.1`, the component started and its settings loaded. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**. Other platforms and host versions have not had the same desktop testing.
 
 ## Install
 

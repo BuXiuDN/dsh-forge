@@ -5,7 +5,7 @@ import fs from 'node:fs'
 // Exact peers use marked unit doubles by default; real host is opt-in.
 register('./resolve-hooks.mjs', import.meta.url)
 const { ForgeModeService } = await import('../lib/service.js')
-const { Session } = await import('@deepseek-ai/dsh-session')
+import { Session } from './fixtures/host/session.mjs'
 const { createAgent, createHostContext, createProjection } = await import('./fixtures/host/runtime.mjs')
 import os from 'node:os'
 import path from 'node:path'
@@ -313,7 +313,7 @@ test('health reports the transport that is actually in use', () => {
   assert.equal(service.health().rpc, 'http')
 })
 
-test('real-host integration: service exposes Gateway typertRemote binding', { skip: process.env.DSH_TEST_REAL_HOST !== '1' ? 'requires opt-in real DSH peer modules' : false }, async () => {
+test('real-host integration: Gateway binding and synchronous plugin record append', { skip: process.env.DSH_TEST_REAL_HOST !== '1' ? 'requires opt-in real DSH peer modules' : false }, async () => {
   const { Context } = await import('@deepseek-ai/cordis')
   const { symbols } = await import('@deepseek-ai/cordis')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-forge-test-'))
@@ -329,6 +329,21 @@ test('real-host integration: service exposes Gateway typertRemote binding', { sk
     assert.equal(binding.serviceKey, 'forgeMode')
     assert.equal(binding.namespace, 'forgeMode')
     service[symbols.check] === undefined || service[symbols.check]()
+    const sessionApi = await import('@deepseek-ai/dsh-session')
+    let session
+    if (sessionApi.Session) {
+      session = sessionApi.Session.create('forge-test')
+    } else {
+      const { Session: StoreSession } = await import('@deepseek-ai/dsh-session-store')
+      const { ArraySessionData } = await import('@deepseek-ai/dsh-session-data')
+      const data = new ArraySessionData({ header: { id: 'forge-test', origin: 'root' }, inheritedEventCount: 0, events: [] })
+      session = StoreSession.fromData(data, { mode: 'create' })
+    }
+    const seq = service.append(session, RECORD.mode, { active: true })
+    const event = session.log[seq]
+    assert.equal(event.type, RECORD.mode)
+    assert.equal(event.ignorable, true)
+    assert.equal(event.data.active, true)
     service.store.close()
   } finally {
     if (previous === undefined) delete process.env.DSH_HOME
@@ -721,11 +736,11 @@ test('resume redelivers once when the notice was delivered but the summary never
 })
 
 
-async function invokeHttp(service, { method = 'POST', url = '/dsh-forge/config', headers = {}, body = '{}' } = {}) {
+async function invokeHttp(service, { peer, method = 'POST', url = '/dsh-forge/config', headers = {}, body = '{}' } = {}) {
   const req = Readable.from([Buffer.from(body)])
   Object.assign(req, { method, url, headers: { host: '127.0.0.1:9289', 'content-type': 'application/json', ...headers }, socket: { remoteAddress: '127.0.0.1' } })
   const res = { status: 0, body: '', writeHead(status) { this.status = status }, end(body = '') { this.body = body } }
-  await service.handleHttp(req, res)
+  await service.handleHttp(req, res, peer)
   return { status: res.status, body: res.body ? JSON.parse(res.body) : null }
 }
 
@@ -754,6 +769,19 @@ test('HTTP fallback uses Host Connection identity for every route and never boot
   assert.equal(health.status, 200)
   assert.ok(!JSON.stringify(health.body).includes('test-identity'))
   assert.ok(!Object.keys(health.body).some(key => /token|secret/i.test(key)))
+})
+
+test('DSH 0.3 HTTP requests require a live owner peer supplied by the web server', async () => {
+  const service = makeService().service
+  service.ctx.get = name => name === 'connection' ? { admit: () => assert.fail('already admitted by webServer') } : undefined
+  const request = { method: 'GET', url: '/dsh-forge/health' }
+  const owner = { principal: { kind: 'owner' }, signal: new AbortController().signal }
+  for (const peer of [undefined, {}, { principal: { kind: 'guest' } }, { ...owner, signal: AbortSignal.abort() }]) {
+    assert.equal((await invokeHttp(service, { ...request, peer })).status, 403)
+  }
+  const result = await invokeHttp(service, { ...request, peer: owner })
+  assert.equal(result.status, 200)
+  assert.equal(result.body.capabilities.authenticatedHttp, true)
 })
 
 test('HTTP authentication fails closed when Connection is unavailable or throws', async () => {

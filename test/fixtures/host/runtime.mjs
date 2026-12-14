@@ -3,7 +3,7 @@
 // tools, system prompt sections and a session projection that folds the
 // fixture session log. It does not emulate Cordis lifecycle rules, turn
 // scheduling or persistence; it only records what the plugin registers.
-import { Session } from '@deepseek-ai/dsh-session'
+import { Session } from './session.mjs'
 
 export function createSession(id, { origin = 'root', cwd, locale } = {}) {
   const session = Session.create(id)
