@@ -1409,7 +1409,7 @@ test('a rework without stage ids still asks the Lead to replan', async () => {
   assert.match(h.steered[0].content[0].text, /重新规划/)
 })
 
-test('fix from failed checks reworks the owning stages and rewires a failed retest behind them', async () => {
+test('fix from failed checks archives the round and asks the Lead for a repair plan', async () => {
   const stage = (id, dependencies = [], extra = {}) => ({ id, title: id, description: id, acceptance: [`${id} ok`], dependencies, selected: true, route: routeA, expectedRoute: routeA, ...extra })
   const stages = [stage('a'), stage('b', ['a']), stage('retest-1', [], { role: 'test' })]
   const h = makeService({ stages, confirmed: stages, runs: { a: 'completed', b: 'completed', 'retest-1': 'completed' } })
@@ -1418,18 +1418,15 @@ test('fix from failed checks reworks the owning stages and rewires a failed rete
       { stageId: 'retest-1', text: 'retest failed', status: 'failed', source: 'stage' },
     ] }, extraChecks: { items: [] }, leftovers: [], at: 5,
   })
-  const calls = []
-  h.service.scheduler.rework = (...args) => calls.push(args)
   const result = await h.service.summaryDecision(h.agent, 'plan-1', { kind: 'fix' })
   assert.equal(result.status, 'accepted')
   assert.equal(result.kind, 'fix')
-  assert.deepEqual(calls[0][2].map(entry => entry.stageId), ['a', 'b', 'retest-1'])
-  assert.match(calls[0][2][0].feedback, /retest failed/, 'the failed checks become the default feedback')
+  assert.equal(h.launched.length, 0, 'repair agents wait for the new plan confirmation')
+  assert.equal(h.state().plan.closed, true, 'the failed round is archived')
+  assert.match(h.steered[0].content[0].text, /retest failed/, 'the failed check is sent to the Lead')
   const decision = h.log.find(event => event.type === RECORD.summaryDecision)
   assert.equal(decision.data.decision, 'fix')
-  const confirmed = h.log.filter(event => event.type === RECORD.planConfirmed).at(-1)
-  const retest = confirmed.data.stages.find(item => item.id === 'retest-1')
-  assert.deepEqual(retest.dependencies, ['a', 'b'], 'the retest verifies the fixed work afterwards')
+  assert.equal(decision.data.stageIds, undefined, 'repair starts a new plan instead of silently rerunning old stages')
 })
 
 test('plan editing validates stage fields and re-runs normalizePlan before confirmation', async () => {

@@ -1339,13 +1339,13 @@ test('summary uses four expandable factual statistics and distinguishes acceptin
   let cards = findAll(tree(), node => node.type === 'details' && node.props['data-stat'])
   assert.equal(cards.length, 4)
   assert.deepEqual(cards.map(node => node.props['data-stat']), ['deliveredCount', 'checksCount', 'completedCount', 'leftoversCount'])
-  assert.deepEqual(cards.map(node => node.props.open), [false, true, false, true])
+  assert.deepEqual(cards.map(node => node.props.open), [false, false, false, false])
   assert.ok(render(cards[2]).includes('1/2'))
   for (const hint of ['acceptHint', 'retestHint', 'reworkHint']) {
     assert.ok(findAll(tree(), node => node.type === 'button' && node.props.title === hint).length)
   }
   assert.ok(render(tree()).includes('/work/.forge/task-1'))
-  assert.deepEqual(findAll(tree(), node => node.type === 'markdown-el').map(render), ['✓ `total`', '**edge case**'])
+  assert.deepEqual(findAll(tree(), node => node.type === 'markdown-el').map(render), [])
   summary.stats = { delivered: 4, completed: 3, totalStages: 5, leftovers: 2 }
   cards = findAll(tree(), node => node.type === 'details' && node.props['data-stat'])
   assert.ok(render(cards[2]).includes('3/5'), 'persisted summary statistics take precedence over current runs')

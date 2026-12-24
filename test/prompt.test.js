@@ -9,6 +9,8 @@ test('stage prompt preserves task and criteria while requiring scope escalation 
   for (const text of ['cart', 'works', 'keep existing behavior', 'unit test', 'src/cart/**',
     'not filesystem permission', 'Do not expand', 'leftovers', 'sandbox permissions']) assert.ok(value.includes(text), text)
   assert.ok(POLICY.includes('overlapping scopes are serialized'))
+  assert.match(value, /Work visibly like a normal conversation/)
+  assert.match(value, /visible in the child conversation/)
 })
 
 test('stage prompt numbers acceptance points and the report schema requires index and a status enum', () => {

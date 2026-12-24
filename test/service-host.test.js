@@ -1060,12 +1060,25 @@ test('fix after a failed retest reruns the work first and then the retest, in or
   const fix = await service.summaryDecision(agent, planId, { kind: 'fix' })
   assert.equal(fix.status, 'accepted')
   assert.equal(fix.kind, 'fix')
-  await waitFor(() => state().runs['retest-1']?.attempt === 2 && state().summary?.source === 'host' && state().decided === null, 'the fixed summary')
-  assert.equal(subagents.calls.length, before + 3, 'build, verify and the retest reran')
-  assert.deepEqual(subagents.calls.slice(-3).map(spec => spec.label.replace(/#.*$/, '')), ['forge:build', 'forge:verify', 'forge:retest-1'])
-  const retest = state().plan.confirmed.stages.find(stage => stage.id === 'retest-1')
-  assert.deepEqual(retest.dependencies, ['build', 'verify'])
-  assert.equal(state().plan.revision, 4, 'the retest rewire confirmed the plan again')
+  assert.equal(subagents.calls.length, before, 'repair agents wait until the new plan is confirmed')
+  assert.match(agent.steered.at(-1).source.summary, /rework requested/, 'the Lead receives a visible repair notice')
+  const repairPlan = {
+    goal: 'repair failed acceptance checks',
+    acceptance: ['retest check'],
+    stages: [
+      { id: 'repair', title: 'Repair', description: 'fix the failing behavior', acceptance: ['retest check'] },
+      { id: 'verify-repair', title: 'Verify repair', description: 'verify the repaired behavior', acceptance: ['repair verified'], dependencies: ['repair'] },
+    ],
+  }
+  const { planId: repairPlanId } = await host.tool('forge_propose_stages').tool.execute(repairPlan, { agent, callId: 'repair-plan' })
+  assert.notEqual(repairPlanId, planId)
+  assert.equal(state().summary, null, 'the prior summary is archived when the repair plan is proposed')
+  assert.equal(state().plan.goal, repairPlan.goal)
+  await service.decide(agent, repairPlanId, { kind: 'start', stages: [{ id: 'repair', selected: true, route: routeA }, { id: 'verify-repair', selected: true, route: routeA }] })
+  await waitFor(() => state().summary?.source === 'host', 'the repair summary')
+  assert.equal(subagents.calls.length, before + 2, 'the confirmed repair plan launches its assigned agents')
+  assert.equal(subagents.calls.at(-1).agentOptions.model, routeA.model)
+  assert.equal(state().decided, null, 'the repair loop remains open until user acceptance')
 })
 
 test('HTTP and typert return one full archived card on demand', async () => {
