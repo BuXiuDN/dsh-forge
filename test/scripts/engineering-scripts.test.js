@@ -105,13 +105,13 @@ test('repository passes its own lint', async () => {
   if (listing !== null) assert.deepEqual(crlfIndexIssues(listing), [])
 })
 
-test('DSH peer dependencies use the same bounded range as engines.dsh', async () => {
+test('DSH host and its runtime peers declare the bounded 0.2, 0.3 and 0.4 ranges', async () => {
   const pkg = JSON.parse(await read('package.json'))
-  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0')
+  assert.deepEqual(pkg.engines.dsh.split(' || '), ['>=0.2.2-rc.5 <0.3.0-0', '>=0.3.0-rc.1 <0.4.0-0', '>=0.4.0-rc.1 <0.5.0-0'])
   for (const name of ['session', 'session-store', 'llm', 'tools', 'typert-protocol']) {
     assert.equal(pkg.peerDependencies[`@deepseek-ai/dsh-${name}`], pkg.engines.dsh)
   }
-  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || ~4.2.0')
+  assert.equal(pkg.peerDependencies['@deepseek-ai/cordis'], '~4.1.0 || ~4.2.0 || ~4.3.0')
   assert.equal(pkg.peerDependenciesMeta['@deepseek-ai/dsh-session-store'].optional, true)
 })
 

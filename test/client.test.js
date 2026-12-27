@@ -434,10 +434,15 @@ test('menu toggle reports a failing command instead of throwing', async () => {
   await unload()
 })
 
-test('client captures remote.forgeMode through an injected scope and reports the transport', async () => {
+test('client mounts remote.forgeMode and keeps strict Typert arity during the heartbeat', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const calls = []
   const namespace = {
-    hello: async () => { calls.push(['hello']); return { ok: true, value: { ok: true, version: '0.1.0' } } },
+    hello: async (...args) => {
+      calls.push(['hello', ...args])
+      assert.equal(args.length, 2)
+      return { ok: true, value: { ok: true, version: '0.1.0' } }
+    },
     transport: async mode => { calls.push(['transport', mode]); return { ok: true, value: { ok: true, rpc: 'typert' } } },
     health: async () => ({ ok: true, value: { ok: true, rpc: 'typert' } }),
   }
@@ -450,11 +455,17 @@ test('client captures remote.forgeMode through an injected scope and reports the
     forgeMode: namespace,
   }
   const { mod, ctx, unload } = await makeClient(async () => ({ ok: true, json: async () => ({ ok: true }) }), { remote })
+  ctx.locale.getLocale = () => ({ active: 'en' })
   mod.apply(ctx)
-  await new Promise(resolve => setTimeout(resolve, 20))
+  await new Promise(resolve => setImmediate(resolve))
   assert.ok(calls.some(call => call[0] === 'mount'), '$mount is called with the descriptor list')
-  assert.ok(calls.some(call => call[0] === 'hello'), 'the mounted namespace is reachable through remote.forgeMode')
   assert.deepEqual(calls.find(call => call[0] === 'transport'), ['transport', 'typert'])
+  t.mock.timers.tick(45000)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(calls.filter(call => call[0] === 'hello'), [
+    ['hello', 'en', undefined],
+    ['hello', 'en', undefined],
+  ], 'both mounting and the global heartbeat send the absent session slot')
   await unload()
   assert.ok(calls.some(call => call[0] === 'unmount'), 'unload disposes the mounted contribution')
 })
@@ -808,6 +819,17 @@ test('the plan card loads initial efforts, submits edited choices and keeps vali
   assert.equal(labeled(view, 'Verify the cart modelLabel').props.value, '', 'clearing the inherited effort restores inheritance')
   labeled(view, 'Verify the cart effort').props.onChange(changed('high'))
   view = tree()
+  labeled(view, 'presetLabel').props.onChange(changed('economy'))
+  view = tree()
+  assert.equal(labeled(view, 'Verify the cart modelLabel').props.value, 'local\u0000base')
+  assert.equal(labeled(view, 'Verify the cart effort').props.value, 'low')
+  assert.match(render(view), /rememberedChecks/)
+  assert.doesNotMatch(render(view), /rememberedRoute/)
+  labeled(view, 'presetLabel').props.onChange(changed('custom'))
+  view = tree()
+  assert.equal(labeled(view, 'Verify the cart modelLabel').props.value, 'local\u0000current')
+  assert.equal(labeled(view, 'Verify the cart effort').props.value, 'high')
+  assert.match(render(view), /rememberedRoute/)
   assert.equal(buttons(view, 'start')[0].props.disabled, true)
   assert.match(render(view), /remembered criterion/)
   assert.match(render(view), /stageExclusive/)
@@ -828,7 +850,9 @@ test('the plan card loads initial efforts, submits edited choices and keeps vali
   await new Promise(resolve => setTimeout(resolve, 350))
   view = tree()
   assert.equal(buttons(view, 'start')[0].props.disabled, false)
-  await buttons(view, 'start')[0].props.onClick()
+  const start = buttons(view, 'start')[0].props.onClick
+  await Promise.all([start(), start()])
+  assert.equal(posts.length, 1, 'double clicks in one render submit once')
   assert.deepEqual(posts[0].decision.stages[0], { id: 'impl-key', selected: true, route, title: 'Edited title', acceptance: ['remembered criterion'] })
   assert.deepEqual(posts[0].decision.stages[1].route, { ...current, reasoningEffort: 'high' })
   const onFeedbackKey = labeled(view, 'feedback').props.onKeyDown
@@ -1217,6 +1241,12 @@ test('pending retry and needs_attention use last/session modes, feedback and dis
     assert.match(render(row('checks')), /attentionChecks/)
     assert.match(render(row('report')), /attentionReport/)
     assert.ok(!render(state.draw(client)).includes('waitingSummary'))
+    const retryForm = findAll(row('checks'), node => node.type === 'details' && render(node.children[0]) === 'rerunStage')[0]
+    assert.ok(retryForm && !retryForm.props.open, 'the first-screen retry disclosure starts closed')
+    assert.ok(findElement(retryForm, 'select'))
+    assert.ok(findElement(retryForm, 'textarea'))
+    assert.ok(progressButton(retryForm, 'rerunStage'))
+    assert.match(render(retryForm), /retryScope/)
     await progressButton(row('pending'), 'retry').props.onClick()
     select().props.onChange({ target: { value: 'session' } })
     assert.equal(select().props.value, 'session')
@@ -1282,6 +1312,29 @@ test('stop and close each require their own second click within the confirmation
     assert.equal(stageActions(client).length, 0)
     await button('stop 2 again').props.onClick()
     assert.deepEqual(stageActions(client), [{ sessionId: 's1', planId: 'p1', stageId: '*', action: 'stop', route: null }])
+  } finally { await client.unload() }
+})
+
+test('stop supplies the optional feedback position to a strict Typert Host', async () => {
+  const state = progressHooks()
+  const calls = []
+  const forgeMode = {
+    hello: async () => ({ ok: true, value: { ok: true } }),
+    transport: async () => ({ ok: true, value: {} }),
+    stageAction: async (...args) => {
+      calls.push(args)
+      assert.equal(args.length, 6)
+      return { ok: true, value: { status: 'accepted' } }
+    },
+  }
+  const client = await progressHarness({ a: { status: 'running' } },
+    { remote: { $mount: async () => () => {}, forgeMode } }, state.react)
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    await progressButton(state.draw(client, progressText), 'stop').props.onClick()
+    await progressButton(state.draw(client, progressText), 'stop 1 again').props.onClick()
+    assert.deepEqual(calls, [['s1', 'p1', '*', 'stop', null, undefined]])
+    assert.equal(stageActions(client).length, 0)
   } finally { await client.unload() }
 })
 
@@ -1412,6 +1465,9 @@ test('summary uses four expandable factual statistics and distinguishes acceptin
   for (const hint of ['acceptHint', 'retestHint', 'reworkHint']) {
     assert.ok(findAll(tree(), node => node.type === 'button' && node.props.title === hint).length)
   }
+  assert.doesNotMatch(render(tree()), /retestAfterError/)
+  forge.runs.b.reasonCode = 'child_error_without_report'
+  assert.match(render(tree()), /retestAfterError/)
   assert.ok(render(tree()).includes('/work/.forge/task-1'))
   assert.deepEqual(findAll(tree(), node => node.type === 'markdown-el').map(render), [])
   summary.stats = { delivered: 4, completed: 3, totalStages: 5, leftovers: 2 }
@@ -1419,6 +1475,7 @@ test('summary uses four expandable factual statistics and distinguishes acceptin
   assert.ok(render(cards[2]).includes('3/5'), 'persisted summary statistics take precedence over current runs')
   forge.decided = { planId: 'p1', decision: 'accepted' }
   assert.ok(render(tree()).includes('acceptedActive'))
+  assert.doesNotMatch(render(tree()), /retestAfterError/)
   forge.active = false
   assert.ok(!render(tree()).includes('acceptedActive'), 'manually disabled Forge is not described as active')
 })
@@ -1461,7 +1518,7 @@ test('summary details mount Markdown only while open and preserve exact source',
     const plan = { planId: 'lazy', callId: 'plan', turn: 1, confirmed: { stages: [stage('a')] }, closed: false }
     const commentary = 'Built and checked the cart.\n\nA second paragraph with context.'
     const forge = { active: true, plan, runs: { a: { status: 'completed' } }, decided: null,
-      summary: { planId: 'lazy', callId: 'summary', turn: 2, commentary,
+      summary: { planId: 'lazy', callId: 'summary', turn: 2, commentary, resolvedNotes: ['Transient error resolved before verification.'],
         delivered: [{ title: 'Result', summary: markdown }, { stageId: 'b', title: 'Checks', status: 'no_report', summary: 'old Host text' }],
         checks: { passed: 1, total: 1, items: [] }, extraChecks: { items: [{ text: 'additional check', status: 'failed' }] }, leftovers: [] } }
     const labels = { summaryExtraFailed: '{n} additional checks failed', summaryRisk: '{stages} unverified',
@@ -1486,6 +1543,8 @@ test('summary details mount Markdown only while open and preserve exact source',
     const notes = findAll(tree(), node => node.type === 'details' && render(node.children[0]) === 'summaryDetails')[0]
     notes.props.onToggle({ currentTarget: { open: true } })
     assert.equal(findAll(tree(), node => node.type === 'markdown-el')[0].props.text, commentary)
+    assert.match(render(tree()), /resolvedNotes.*Transient error resolved before verification/)
+    assert.equal(render(findAll(tree(), node => node.props?.['data-stat'] === 'leftoversCount')[0]), 'leftoversCount0')
     forge.summary.extraChecks.items = []
     forge.summary.delivered.pop()
     forge.summary.leftovers = ['Check the remaining fixture']
@@ -1515,22 +1574,34 @@ test('the summary offers replanning directly and preserves a stage rework draft 
   client.mod.apply(client.ctx)
   try {
     const Tail = client.registered.find(item => item.options.name === 'conversation.chat.turnTail').component
-    const plan = { planId: 'test-plan', callId: 'plan', turn: 1, confirmed: { stages: [stage('a')] }, closed: false }
-    const forge = { active: true, plan, runs: { a: { status: 'completed' } }, decided: null,
-      summary: { planId: plan.planId, callId: 'summary', turn: 2, checks: { passed: 1, total: 1, items: [] }, leftovers: [] } }
-    const tail = Tail({ t: key => key, sessionId: 's1', turn: { turn: 2, end: {} }, useProjection: () => forge })
+    const plan = { planId: 'test-plan', callId: 'plan', turn: 1, confirmed: { stages: [stage('a'), stage('b', ['a'])] }, closed: false }
+    const forge = { active: true, plan, runs: { a: { status: 'failed' }, b: { status: 'completed' } }, decided: null,
+      summary: { planId: plan.planId, callId: 'summary', turn: 2, checks: { passed: 0, total: 1, items: [] },
+        leftovers: ['Review this item'], resolvedNotes: ['An earlier error was resolved'] } }
+    const tail = Tail({ t: key => key === 'reworkAlso' ? 'Also reruns: {stages}' : key, sessionId: 's1', turn: { turn: 2, end: {} }, useProjection: () => forge })
     const node = tail.children.flat().find(item => typeof item?.type === 'function' && item.props.callId === 'summary')
     const tree = () => { cursor = 0; return node.type(node.props) }
     const note = 'Change the criterion.\nPresent a new plan for approval first.'
     assert.ok(progressButton(tree(), 'redoAll'))
     progressButton(tree(), 'rework').props.onClick()
+    assert.equal(findElement(tree(), 'textarea').props.value, '', 'summary notes are not auto-submitted as instructions')
+    assert.match(render(tree()), /Also reruns: 阶段 b/)
+    const firstCheckbox = () => findAll(tree(), item => item.type === 'input' && item.props.type === 'checkbox')[0]
+    firstCheckbox().props.onChange({ target: { checked: false } })
     findElement(tree(), 'textarea').props.onChange({ target: { value: note } })
+    assert.ok(progressButton(tree(), 'startRework').props.disabled)
     progressButton(tree(), 'redoAll').props.onClick()
     assert.equal(findElement(tree(), 'textarea').props.value, note)
     assert.equal(findElement(tree(), 'textarea').props.maxLength, 2000)
     assert.equal(findElement(tree(), 'fieldset'), undefined)
-    await progressButton(tree(), 'requestReplan').props.onClick()
-    assert.deepEqual(decisions, [{ kind: 'rework', note }])
+    const replan = progressButton(tree(), 'requestReplan').props.onClick
+    await Promise.all([replan(), replan()])
+    progressButton(tree(), 'rework').props.onClick()
+    assert.equal(firstCheckbox().props.checked, false, 'explicit deselection is preserved when returning to the form')
+    assert.equal(findElement(tree(), 'textarea').props.value, note)
+    firstCheckbox().props.onChange({ target: { checked: true } })
+    await progressButton(tree(), 'startRework').props.onClick()
+    assert.deepEqual(decisions, [{ kind: 'rework', note }, { kind: 'rework', feedback: note, stageIds: ['a'] }])
   } finally { await client.unload() }
 })
 

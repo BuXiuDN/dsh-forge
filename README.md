@@ -5,9 +5,11 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
 
-**简体中文** · [English](README.en.md) · 下载 v0.2.3：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.3) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.3)
+**简体中文** · [English](README.en.md) · 下载 v0.2.4：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.4) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.4)
 
-Forge 是独立开发的第三方插件。`0.2.3` 支持 DSH `>=0.2.2-rc.5 <0.3.0-0` 和 `>=0.3.0-rc.1 <0.4.0-0`。Forge `0.2.2` 曾在 Windows 版 DSH Desktop `0.3.0-rc.2` 上手动测试，Forge `0.2.0` 的完整任务流程曾在 Windows 版 DSH Desktop `0.2.2-rc.5` 上验证。
+Forge 是独立开发的第三方插件。`0.2.4` 安装包声明兼容 DSH `>=0.2.2-rc.5 <0.3.0-0`、`>=0.3.0-rc.1 <0.4.0-0` 和 `>=0.4.0-rc.1 <0.5.0-0`。
+
+本版在 Windows DSH `0.4.0-rc.1` 上用合成会话验证了宿主接口，并在隔离的 Web 客户端验证了插件加载和 Typert 连接。真实模型和桌面界面的端到端流程尚未验证。Forge `0.2.2` 曾在 Windows 版 DSH Desktop `0.3.0-rc.2` 上手动测试，Forge `0.2.0` 的完整任务流程曾在 Windows 版 DSH Desktop `0.2.2-rc.5` 上验证。
 
 ## 适合什么任务？
 
@@ -23,10 +25,10 @@ Forge 是独立开发的第三方插件。`0.2.3` 支持 DSH `>=0.2.2-rc.5 <0.3.
 |---|---|
 | GitHub 仓库 | `git+https://github.com/BuXiuDN/dsh-forge.git`（跟随主线，保留 `git+`） |
 | CNB 仓库 | `git+https://cnb.cool/BuXiuDN/dsh-forge.git`（跟随主线，保留 `git+`） |
-| 已下载的安装包 | 从 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.3) 或 [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.3) 下载 `buxiudn-dsh-forge-0.2.3.tgz`，填写文件的绝对路径（维护者可用 `npm run pack` 从源码生成） |
+| 已下载的安装包 | 从 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.4) 或 [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.4) 下载 `buxiudn-dsh-forge-0.2.4.tgz`，填写文件的绝对路径（维护者可用 `npm run pack` 从源码生成） |
 | 本地源码 | 插件源码目录的绝对路径，建议与任务工作区分开 |
 
-核对包名 `@buxiudn/dsh-forge`，按桌面提示安装、启用或重启。`0.2.3` 使用新的插件包名。已安装 Forge `0.2.2` 或更早版本时，先结束运行中的 Forge 任务，再通过插件页卸载旧版后安装新版。用仓库链接或本地源码安装的旧版同样先卸载。
+核对包名 `@buxiudn/dsh-forge`，按桌面提示安装、启用或重启。该包名自 `0.2.3` 起使用。已安装 Forge `0.2.2` 或更早版本时，先结束运行中的 Forge 任务，再通过插件页卸载旧版后安装新版。用仓库链接或本地源码安装的旧版同样先卸载。
 
 ## 第一次使用
 
@@ -38,7 +40,9 @@ Forge 是独立开发的第三方插件。`0.2.3` 支持 DSH `>=0.2.2-rc.5 <0.3.
 
 2. 在确认卡核对依赖、写入范围和验收项。可以勾选阶段、编辑指令或换模型；增删阶段或调整依赖时，点「重新规划」并填写反馈。预检通过后，点击 **开始执行**。
 3. 留在根会话跟踪进度。运行中若有阶段等待选择模型、失败、中断、有检查未通过或缺少报告，Forge 会通知需要查看的问题。可以在进度卡处理阶段并按需打开子会话。展开阶段详情，可查看最近的重试次数与原因，阶段完成后仍可查看。选定模型未经确认不会替换。
-4. 所选阶段结束后，根会话按阶段报告显示完成阶段数、验收通过数、交付和遗留事项。交付数按有交付说明的已完成阶段计数，缺少结构化报告的阶段标记为交付未核实。验收按所选阶段的验收项计算，额外检查未通过时另行提示。主智能体会收到报告中的工作区文件与检查线索，可在现有权限内独立复核并说明无法核实的事项。小结可立即处理。补测只验证指定检查项，选择阶段返工会沿用已确认的验收项、写入范围和原任务限制。需要改变这些约定时，选择「重新规划」并确认新计划。接受后 Forge 继续开启，试用结束时输入 `/forge off`。
+4. 所选阶段结束后，根会话按阶段报告显示完成阶段数、验收通过数、交付和遗留事项。交付数按有交付说明的已完成阶段计数，缺少结构化报告的阶段标记为交付未核实。验收按所选阶段的验收项计算，额外检查未通过时另行提示。主智能体会收到报告中的工作区文件与检查线索，可在现有权限内独立复核并说明无法核实的事项。小结可立即处理。补测验证指定检查项并保留原阶段状态。选择阶段返工会沿用已确认的验收项、写入范围和原任务限制。需要改变这些约定时，选择「重新规划」并确认新计划。接受后 Forge 继续开启，试用结束时输入 `/forge off`。
+
+小结会在返工提交前列出受影响的下游阶段。「按失败项请求新计划」由主智能体提出计划，执行前需要确认。已经解决的历史工具问题可在详情查看，仍需处理的事项计入遗留。
 
 | 命令 | 用途 |
 |---|---|

@@ -57,6 +57,7 @@ function subagentsStub(host, { selection = spec => spec.agentOptions, reportFor 
   let modelCalls = 0
   return {
     calls,
+    getProvider: () => ({ capabilities: { outputSchema: true } }),
     get modelCalls() { return modelCalls },
     async startActivation(spec) {
       calls.push(spec)
@@ -248,9 +249,11 @@ test('pre-step hook rejects a guarded child on the wrong model before next() and
 
 test('pre-step commits a queued mode switch once, and skips it when aborted or when the append fails', async () => {
   const { host, service, agent, state } = await boot()
+  const [policy] = host.sections
   agent.session.openTurnStartSeq = 4
   assert.equal(service.command(agent, '', []).text, service.hostText(agent, 'onQueued'))
   assert.equal(state().active, false, 'an open turn defers the mode record')
+  assert.equal(policy.text({ agent }), POLICY, 'prompt assembly uses the pending mode before pre-step commits it')
   const aborted = new AbortController()
   aborted.abort()
   await host.preStep({ agent, signal: aborted.signal })
@@ -268,6 +271,11 @@ test('pre-step commits a queued mode switch once, and skips it when aborted or w
   const modes = agent.session.log.filter(event => event.type === RECORD.mode)
   await host.preStep({ agent, signal: live })
   assert.equal(agent.session.log.filter(event => event.type === RECORD.mode).length, modes.length, 'nothing is re-committed')
+  assert.equal(service.command(agent, 'off', []).text, service.hostText(agent, 'offQueued'))
+  assert.equal(policy.text({ agent }), '', 'turn assembly drops the policy as soon as off is queued')
+  assert.equal(state().active, true)
+  await host.preStep({ agent, signal: live })
+  assert.equal(state().active, false)
 })
 
 test('tool visibility follows root, mode and confirmation state and never throws', async () => {
@@ -400,8 +408,10 @@ test('reportSummary requires a confirmed, fully settled plan and records the Hos
   assert.equal(state().summary.callId, 'sum-1')
   assert.deepEqual(state().summary.leftovers, ['docs later'])
   // Every argument is optional; an upgrade attempt is ignored and counted.
-  const enriched = await execute({ commentary: 'overall fine', checks: [{ stageId: 'build', index: 1, text: 'builds', status: 'failed', reason: 'flaky build' }, { stageId: 'verify', index: 1, text: 'verified', status: 'skipped' }] }, { agent, callId: 'sum-2' })
-  assert.deepEqual(enriched, { outcome: 'awaiting-user', passed: 1, total: 2, ignored: 1 })
+  const enriched = await execute({ commentary: 'overall fine', checks: [{ stageId: 'build', index: 1, text: 'builds', status: 'failed', reason: 'flaky build' },
+    { stageId: 'verify', index: 1, text: 'verified', status: 'skipped' }, { stageId: '', text: 'alternate runtime', status: 'failed' }] }, { agent, callId: 'sum-2' })
+  assert.deepEqual(enriched, { outcome: 'awaiting-user', passed: 1, total: 2, extraFailed: 1, leftovers: 1,
+    delivered: 2, completed: 2, totalStages: 2, ignored: 1 })
   assert.equal(state().summary.commentary, 'overall fine')
   assert.equal(state().summary.checks.items[0].reason, 'flaky build')
   assert.equal(host.tool('forge_report_summary').tool.parameters.checks.required, undefined, 'checks are optional')
@@ -424,6 +434,7 @@ test('end to end through tools and HTTP: propose, confirm, run guarded children,
   assert.deepEqual(started, { status: 200, body: { ok: true, value: { status: 'accepted', kind: 'start' } } })
   await waitFor(() => state().runs.verify?.status === 'completed', 'both stages to complete')
   assert.equal(subagents.calls.length, 2)
+  assert.ok(subagents.calls.every(call => call.outputSchema !== undefined), 'providers with a native reporting capability retain it')
   assert.equal(subagents.modelCalls, 2)
   assert.deepEqual(subagents.calls.map(spec => spec.agentOptions), [routeA, routeA], 'the inherited model is frozen per stage')
   assert.deepEqual(state().runs.build.actualRoute, routeA, 'the pre-step guard records the route really used')
@@ -443,13 +454,90 @@ test('end to end through tools and HTTP: propose, confirm, run guarded children,
   assert.ok(!notice.content[0].text.split('\n')[0].includes('{"'), 'the human first line carries no JSON')
   assert.equal(host.tool('forge_report_summary').options.when({ agent }), true)
   const summary = await host.tool('forge_report_summary').tool.execute({ delivered: [], checks: [], leftovers: [] }, { agent, callId: 'sum-1' })
-  assert.deepEqual(summary, { outcome: 'awaiting-user', passed: 2, total: 2, ignored: 0 })
+  assert.deepEqual(summary, { outcome: 'awaiting-user', passed: 2, total: 2, extraFailed: 0, leftovers: 0,
+    delivered: 2, completed: 2, totalStages: 2, ignored: 0 })
   assert.deepEqual([state().summary.source, state().summary.callId], ['lead', 'sum-1'], 'the Lead enrichment replaces the Host summary')
   assert.equal(state().history.filter(entry => entry.kind === 'summary').length, 0, 'one round keeps one summary card')
   const accepted = await post(service, '/summary-decision', { sessionId: 's1', planId, decision: { kind: 'accepted' } })
   assert.equal(accepted.body.value.status, 'accepted')
   assert.equal(state().plan.closed, true)
   assert.equal(state().active, true, 'acceptance keeps Forge on for the next request')
+})
+
+test('scoped-host stages record only their own live report and recover once when one is missing', async () => {
+  let leadTools
+  const services = { llm: llmStub(), connection: allowAll, tools: { include: source => { leadTools = source } } }
+  const { host, service, agent, state } = await boot({ services })
+  const other = host.addAgent(createAgent('unrelated', { origin: 'subagent' }))
+  const callers = []
+  const disposed = []
+  assert.deepEqual(leadTools.getAll(agent), [])
+  assert.deepEqual(leadTools.getAll(other), [])
+  agent.model = { current: () => routeA }
+  services.subagents = {
+    getProvider: () => ({ capabilities: { agentOptions: true, depthLimit: true } }),
+    async startActivation(spec) {
+      assert.equal('outputSchema' in spec, false)
+      const child = createAgent(spec.childId, { origin: 'subagent' })
+      let tool
+      let onResult
+      let toolGuard
+      child.ctx = { on(name, callback) {
+        assert.equal(name, 'tools/result')
+        onResult = callback
+        return () => { onResult = undefined }
+      }, tools: { register(definition) {
+        assert.equal(tool, undefined)
+        tool = definition
+        return () => { disposed.push(child.id) }
+      }, guard(callback) { toolGuard = callback; return () => { toolGuard = undefined } } } }
+      host.addAgent(child)
+      host.emit('agent/created', { agent: child })
+      assert.equal(tool.name, 'forge_submit_stage_report')
+      assert.deepEqual(leadTools.getAll(child), [])
+      const submit = async (payload, caller = child, signal = spec.signal, { fail = false } = {}) => {
+        let concludesTurn = false
+        const exec = { agent: caller, signal, concludeTurn() { concludesTurn = true } }
+        const output = await tool.execute(payload, exec)
+        assert.equal(concludesTurn, true)
+        onResult(exec, { isError: fail, concludesTurn: !fail })
+        return output
+      }
+      callers.push(submit)
+      const stageId = spec.label.replace(/^forge:/, '').replace(/#.*$/, '')
+      const result = (async () => {
+        await assert.rejects(submit(report(stageId)), /live Forge execution/)
+        await host.preStep({ agent: child, modelSelection: spec.agentOptions, signal: spec.signal })
+        if (stageId === 'build' && !spec.label.endsWith('-report')) return { stopReason: 'completed', output: [] }
+        await assert.rejects(submit(report(stageId), agent), /live Forge execution/)
+        await assert.rejects(submit(report(stageId), { ...child }), /live Forge execution/)
+        await assert.rejects(submit(report(stageId), child, AbortSignal.abort()), /live Forge execution/)
+        await assert.rejects(submit({ delivered: [], checks: [], leftovers: [] }), /numbered stage check/)
+        assert.equal(await submit(report(stageId), child, spec.signal, { fail: true }), true)
+        assert.equal(toolGuard(), undefined, 'a policy-rejected report does not consume the slot')
+        assert.equal(await submit(report(stageId)), true)
+        assert.match(toolGuard(), /already recorded/)
+        await assert.rejects(submit(report(stageId)), /already recorded/)
+        return { stopReason: 'completed', output: [] }
+      })()
+      return { childId: child.id, result, dispose: async () => undefined }
+    },
+  }
+  service.command(agent, '', [])
+  assert.deepEqual(leadTools.getAll(agent).map(tool => tool.name), ['forge_propose_stages'])
+  const { planId } = await leadTools.get('forge_propose_stages', agent).execute(proposal(), { agent, callId: 'p1' })
+  const started = await service.decide(agent, planId, { kind: 'start', stages: [
+    { id: 'build', selected: true }, { id: 'verify', selected: true },
+  ] })
+  assert.equal(started.status, 'accepted')
+  await waitFor(() => state().summary !== null, 'scoped stage reports')
+  assert.equal(callers.length, 3, 'the missing first report has exactly one follow-up')
+  assert.equal(disposed.length, 3)
+  assert.equal(new Set(disposed).size, 3)
+  assert.equal(service.modelGuards.size, 0)
+  assert.deepEqual(state().summary.checks.items.map(item => [item.status, item.source]), [['passed', 'stage'], ['passed', 'stage']])
+  for (const submit of callers) await assert.rejects(submit(report('build')), /live Forge execution/)
+  assert.deepEqual(leadTools.getAll(agent).map(tool => tool.name), ['forge_propose_stages', 'forge_report_summary'])
 })
 
 test('a terminal failure and its blocked dependent appear once in the Lead summary', async () => {
@@ -477,6 +565,47 @@ test('a terminal failure and its blocked dependent appear once in the Lead summa
   assert.match(notice.content[0].text, /Build \(failed\)[\s\S]*Verify \(blocked\)/)
   assert.doesNotMatch(notice.content[0].text, /synthetic child-only final text/)
   assert.deepEqual(state().summary.delivered.map(item => item.status), ['failed', 'blocked'])
+})
+
+test('a user retest checks existing results after a child error without rerunning the failed stage', async () => {
+  const services = { llm: llmStub(), connection: allowAll }
+  const { host, service, agent, state } = await boot({ services })
+  const subagents = subagentsStub(host)
+  const start = subagents.startActivation
+  subagents.startActivation = async spec => {
+    const activation = await start(spec)
+    if (spec.label !== 'forge:build#1') return activation
+    return {
+      ...activation,
+      result: activation.result.then(() => ({ stopReason: 'error', output: [{ type: 'text', text: 'synthetic existing result' }] })),
+    }
+  }
+  services.subagents = subagents
+  agent.model = { current: () => routeA }
+  service.command(agent, '', [])
+  service.hello('en')
+  const { planId } = await host.tool('forge_propose_stages').tool.execute(proposal(), { agent, callId: 'call-1' })
+  const stages = ['build', 'verify'].map(id => ({ id, selected: true, route: null }))
+  await service.decide(agent, planId, { kind: 'start', stages })
+  await waitFor(() => state().summary !== null, 'the failed round summary')
+  assert.equal(state().runs.build.reasonCode, 'child_error_without_report')
+  assert.deepEqual(subagents.calls.map(spec => spec.label), ['forge:build#1'])
+  assert.match(agent.steered.at(-1).content[0].text, /choose Retest in the summary to check existing results/)
+
+  const verification = 'Inspect the existing synthetic result and verify its expected contents'
+  const decision = await service.summaryDecision(agent, planId, { kind: 'retest', extraChecks: [verification] })
+  assert.equal(decision.status, 'accepted')
+  await waitFor(() => state().summary !== null && state().runs['retest-1']?.status === 'completed', 'the retest summary')
+  assert.deepEqual(subagents.calls.map(spec => spec.label), ['forge:build#1', 'forge:retest-1#1'])
+  const retestPrompt = subagents.calls.at(-1).prompt[0].text
+  assert.ok(retestPrompt.includes(verification))
+  assert.match(retestPrompt, /Verify the requested checks against the existing work/)
+  assert.match(retestPrompt, /Do not create, modify, or delete project files/)
+  assert.match(retestPrompt, /Build \(failed\)/)
+  assert.equal(state().runs.build.status, 'failed')
+  assert.equal(state().runs.build.attempt, 1)
+  assert.ok(state().summary.checks.items.some(check => check.stageId === 'retest-1' && check.status === 'passed'))
+  assert.ok(state().summary.checks.items.some(check => check.stageId === 'build' && check.status === 'failed'))
 })
 
 test('the plan goal replaces a legacy Forge-marked session title', async () => {

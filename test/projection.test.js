@@ -190,8 +190,8 @@ test('the plan and summary views name the turn their tool call ran in', () => {
 // state is reused as-is and old sessions lose `plan.turn` (and with it every
 // tail card).
 
-test('stateVersion is 8 so checkpoints without consistent leftover metadata are refolded', () => {
-  assert.equal(forgeProjectionDefinition.stateVersion, 8)
+test('stateVersion is 9 so checkpoints without resolved incident notes are refolded', () => {
+  assert.equal(forgeProjectionDefinition.stateVersion, 9)
 })
 
 test('retry history keeps a bounded replayable trail across checkpoints and later success', () => {
@@ -561,6 +561,18 @@ const hostSummary = (callId, extra = {}) => record(RECORD.summary, {
   checks: { items: [{ stageId: 'impl', index: 1, text: '满减可用', status: 'passed', source: 'stage', evidence: 'npm test' }] },
   extraChecks: { items: [{ stageId: '', text: '全局', status: 'failed', source: 'lead', reason: '缺文档' }] },
   leftovers: [], at: 5, ...extra,
+})
+
+test('historical summary replay preserves resolved text outside the leftover count', () => {
+  const recovered = '历史工具故障（无阻塞）'
+  const open = '无阻塞，但仍需检查产物'
+  const legacy = hostSummary('legacy', { leftovers: [recovered, open], stats: { leftovers: 2 } })
+  const state = fold([planProposed, confirmedRecord(), settledRecord(), legacy])
+  const summary = forgeProjectionDefinition.wire.view(forgeStateRoundTrip(state)).summary
+  assert.deepEqual(summary.resolvedNotes, [recovered])
+  assert.deepEqual(summary.leftovers, [open])
+  assert.equal(summary.stats.leftovers, 1)
+  assert.deepEqual(legacy.data.leftovers, [recovered, open])
 })
 
 test('Host summaries expose source, extra checks and commentary, and the Lead enrichment replaces them in place', () => {

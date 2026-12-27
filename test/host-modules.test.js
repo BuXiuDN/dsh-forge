@@ -18,7 +18,7 @@ const METHODS = {
   'model-guard.js': ['checkStageRoute', 'checkChildModel', 'startGuardedActivation'],
   'mode.js': ['stopScheduler', 'set', 'closeOpenPlan', 'setInner', 'reconcileInterrupted', 'resumeReadyStages'],
   'commands.js': ['registerCommands', 'command', 'subcommand', 'useTemplate', 'request', 'queueRequest', 'replanRequest', 'acceptSummary', 'summaryCommand', 'stageCommand', 'outcome', 'summaryPending', 'roundRunning', 'progressCounts', 'progressText', 'nextStep', 'statusText', 'doctorText', 'doctorJson', 'leaseText', 'deliverRequest', 'deliverQueuedRequests'],
-  'tools.js': ['registerTools', 'proposeStages', 'reportSummary'],
+  'tools.js': ['registerTools', 'registerStageReport', 'proposeStages', 'reportSummary'],
   'fallback-questions.js': ['schedule', 'scheduleOnce', 'scheduleTextFallback', 'askStages', 'scheduleSummaryFallback', 'askSummary', 'scheduleAttentionFallback', 'askAttention', 'attentionTarget', 'askStageAttention', 'attentionOptions', 'attentionQuestion', 'routeLabel', 'attentionMarkdown', 'applyAttentionChoice', 'askNudgeAttention', 'planMarkdown', 'summaryMarkdown', 'cancelFallbackQuestions', 'cancelFallbackTimers', 'questionSignal'],
   'decisions.js': ['saveTemplate', 'decide', 'summaryDecision', 'stageAction', 'writeLeases', 'releaseLease'],
   'models.js': ['currentRoute', 'preflightOne', 'preflight', 'models', 'modelInfo'],

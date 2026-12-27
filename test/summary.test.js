@@ -394,3 +394,34 @@ test('leftovers and delivery fallbacks carry structured codes alongside their te
   }, {}, 'call-missing')
   assert.deepEqual(missing.leftoverReasons.map(item => [item.code, item.stageId]), [['report_missing', 'a']])
 })
+
+test('historical tool recovery is preserved without counting as outstanding work', () => {
+  const confirmed = { stages: [stage('a', ['a1'])] }
+  const recovered = ['此前工具调用失败，后续重试成功，无遗留阻塞', '无遗留阻塞：原先工具读取失败已恢复',
+    '历史工具故障（无阻塞）', 'Earlier tool call failed (resolved)', '此前工具读取失败（已恢复，无阻塞）']
+  const remaining = [
+    '数据库验收未通过（无阻塞）', '此前工具读取失败（已恢复，无阻塞），仍待验证输出',
+    '此前工具读取失败且结果待确认（无阻塞）', '工具读取失败（无阻塞）',
+    '此前工具读取失败并且结果缺失（已恢复）', '此前工具读取失败导致工作区未完整写入（无遗留阻塞）',
+  ]
+  const runs = { a: { status: 'completed', checks: [{ index: 1, text: 'a1', status: 'passed' }],
+    leftovers: [recovered[0], ...remaining], diagnostic: '仍然存在的宿主异常' } }
+  const summary = buildSummary(plan, confirmed, runs, { leftovers: [...recovered.slice(1), '无未解决验收问题'] }, 'recovered')
+  assert.deepEqual(summary.resolvedNotes, [...recovered.slice(1), recovered[0]])
+  assert.deepEqual(summary.leftovers.slice(0, -1), remaining)
+  assert.equal(summary.leftoverReasons.at(-1).code, 'stage_diagnostic')
+  assert.equal(summary.stats.leftovers, remaining.length + 1)
+  assert.deepEqual(buildSummary(plan, confirmed, runs, {}, 'repeat', summary).resolvedNotes, summary.resolvedNotes)
+})
+
+test('Lead corrections inherited by a Host summary survive subsequent enrichment', () => {
+  const confirmed = { stages: [stage('a', ['criteria'])] }
+  const runs = { a: { status: 'completed', at: 1, checks: [{ index: 1, status: 'passed', text: 'criteria' }] } }
+  const lead = buildSummary(plan, confirmed, runs, { checks: [{
+    stageId: 'a', index: 1, text: 'criteria', status: 'failed', reason: 'local evidence',
+  }] }, 'lead')
+  const host = buildSummary(plan, confirmed, runs, {}, 'host', { ...lead, at: 2 }, { source: 'host' })
+  const enriched = buildSummary(plan, confirmed, runs, {}, 'enriched', { ...host, at: 3 })
+  assert.deepEqual(host.checks, enriched.checks)
+  assert.deepEqual([enriched.checks.passed, enriched.checks.total], [0, 1])
+})

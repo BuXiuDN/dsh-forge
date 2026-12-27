@@ -1,16 +1,18 @@
 # 排障
 
-适用插件 0.2.0 至 0.2.3。先查看「插件」页、Forge 设置页与卡片诊断；保存最小错误摘录和版本，不发送 cookies、访问令牌或完整个人日志。
+适用插件 0.2.0 至 0.2.4。先查看「插件」页、Forge 设置页与卡片诊断；保存最小错误摘录和版本，不发送 cookies、访问令牌或完整个人日志。
 
 ## 安装或升级失败
 
-在 DSH 桌面客户端「插件 → 添加插件」填写 `.tgz` 文件或源码目录的绝对路径，也可填写 `git+https://github.com/BuXiuDN/dsh-forge.git` 或 `git+https://cnb.cool/BuXiuDN/dsh-forge.git`。Git 地址必须带 `git+` 前缀，裸 `https://...` 会被 pnpm 当成 tarball。仓库私有时，安装方需具备读取权限并配置相应的 Git 凭据，也可以用本地安装包。安装 `0.2.3` 时，从发布附件下载 `buxiudn-dsh-forge-0.2.3.tgz`，在插件页核对包名 `@buxiudn/dsh-forge`。安装器提示版本不兼容、脚本审批或需要重启时，按提示处理。[GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.3) · [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.3)
+在 DSH 桌面客户端「插件 → 添加插件」填写 `.tgz` 文件或源码目录的绝对路径，也可填写 `git+https://github.com/BuXiuDN/dsh-forge.git` 或 `git+https://cnb.cool/BuXiuDN/dsh-forge.git`。Git 地址必须带 `git+` 前缀，裸 `https://...` 会被 pnpm 当成 tarball。仓库私有时，安装方需具备读取权限并配置相应的 Git 凭据，也可以用本地安装包。安装 `0.2.4` 时，从发布附件下载 `buxiudn-dsh-forge-0.2.4.tgz`，在插件页核对包名 `@buxiudn/dsh-forge`。安装器提示版本不兼容、脚本审批或需要重启时，按提示处理。[GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.4) · [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.4)
 
-`0.2.3` 使用新的插件包名。先结束 Forge 任务，在桌面插件页卸载 `0.2.2` 或更早版本，再安装并启用新版。若旧版通过仓库链接或本地源码安装，仍通过插件页卸载。若旧版未能正常卸载，先按下文检查桌面运行时。
+Forge 自 `0.2.3` 起使用 `@buxiudn/dsh-forge`。从 `0.2.2` 或更早版本升级时，先结束 Forge 任务，在桌面插件页卸载旧版，再安装并启用新版。若旧版通过仓库链接或本地源码安装，仍通过插件页卸载。若旧版未能正常卸载，先按下文检查桌面运行时。
 
 升级到 DSH Desktop `0.3.0-rc.1` 后，如果 Forge `0.2.0` 已启用却显示「未运行」，或报错找不到 `appendPluginRecord`，请升级到 Forge `0.2.1` 或更高版本。从 `0.2.1` 起，Forge 可从新版宿主的 `dsh-session-store` 读取会话写入接口。如果组件显示「运行中」但设置页显示 `HTTP 503`，请确认已使用包含新版请求校验适配的版本，结束正在执行的任务后重新启用组件，再打开「设置 → Forge 模式」检查配置能否读取。可用 `/forge doctor` 进一步诊断。
 
 升级到 DSH Desktop `0.3.0-rc.2` 后，如果 Forge `0.2.1` 提示版本不兼容或组件无法启动，请升级到 Forge `0.2.2` 或更高版本。从 Forge `0.2.2` 起，兼容范围覆盖 `0.3.0-rc.1` 起的 `0.3.x` 系列。
+
+如果在 DSH Desktop `0.4.0-rc.1` 安装 Forge `0.2.3` 发布附件时提示宿主版本不兼容，请安装 Forge `0.2.4`。如果插件可用但卡片无法更新，可用 `/forge doctor` 检查通信状态。
 
 如果桌面卸载时报 `MODULE_NOT_FOUND`，且路径以 `resources/runtime/primary-runtime/dependencies/pnpm/bin/pnpm.mjs` 结尾，先检查插件是否仍在列表：失败可能只关闭了组件。如条目仍在，可重新启用并核对「运行中」。这是宿主运行时入口缺失，重打 Forge 包不能补齐；应先修复 DSH 桌面安装，再从插件管理器重试。不要手工删除插件目录或会话来替代卸载。
 
@@ -23,6 +25,12 @@
 写入冲突、宿主容量不足、路由暂时无法核验及模型不一致是不同原因。暂时无法核验会先退避重查，模型不一致则等待确认。`/forge accept-model <阶段ID>` 接受已记录的实际模型时仍会重新核验。容量等待和路由重查不消耗阶段重试预算。
 
 可确认能安全重跑的连接失败或超时才会自动重试，至多两次，并受 `maxRetries` 总预算和 `autoRetry` 开关约束。阶段详情会保留近期的自动和手动重试记录。已启动阶段在宿主重启或通信中断后结果未确认时，请核对子会话和工作区已有改动，再决定是否手动重试。已完成但缺报告的阶段只补采一次报告，验收未通过会标记为需查看。
+
+## 子会话有正文，阶段仍报告执行异常
+
+在 DSH Desktop 0.3.0-rc.5，执行异常和报告提交未完成都可能返回同一种错误。若宿主报告异常且缺少结构化报告，Forge 会保留阶段失败，正文可作为复核线索。可查看子会话和现有改动，再在小结选择「补测」核对指定检查项。补测追加验证阶段，保留原阶段状态和结果，并沿用宿主现有权限。
+
+Forge `0.2.4` 在阶段和报告补采提示中要求同一结束回复先发送可见小结，再提交结构化报告。DSH `0.4.0-rc.1` 由 Forge 为本次阶段执行提供报告工具。提供原生结构化输出的宿主沿用原生通道。
 
 ## 等不到任务小结或 Lead 补充
 

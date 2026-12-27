@@ -93,7 +93,7 @@ export function createHostContext({ services = {}, agents = [], projectionFailur
       list: () => [...liveAgents.values()],
       turnBoundaryOf: session => ({ openTurnStartSeq: session.openTurnStartSeq ?? null }),
     },
-    tools: { register: (tool, options) => { tools.push({ tool, options }); return () => {} } },
+    tools: services.tools ?? { register: (tool, options) => { tools.push({ tool, options }); return () => {} } },
     systemPrompt: { section: spec => { sections.push(spec); return () => {} } },
     sessionProjections: {
       register: async definition => {

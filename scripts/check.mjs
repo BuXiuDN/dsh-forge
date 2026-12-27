@@ -37,5 +37,12 @@ assert.ok(protocol.includes(`export const VERSION = '${pkg.version}'`), 'Protoco
 // DSH runtime packages ship in lockstep with the desktop host, so their peer range must equal engines.dsh.
 const dshPeers = Object.entries(pkg.peerDependencies ?? {}).filter(([name]) => name.startsWith('@deepseek-ai/dsh-'))
 assert.ok(dshPeers.length > 0, 'package.json needs @deepseek-ai/dsh-* peerDependencies')
-for (const [name, range] of dshPeers) assert.equal(range, pkg.engines?.dsh, `peerDependencies ${name} must match engines.dsh`)
-console.log(`Checked ${count} JavaScript files, lint (${lint.files} files${eolListing === null ? ', no git index' : ''}), README defaults, package/protocol version and DSH peer ranges.`)
+const dshRange = pkg.engines?.dsh
+assert.ok(typeof dshRange === 'string' && dshRange.trim() !== '', 'package.json needs a DSH engine range')
+for (const [name, range] of dshPeers) assert.equal(range, dshRange, `peerDependencies ${name} must match engines.dsh`)
+const readmeEn = await fs.readFile(path.join(root, 'README.en.md'), 'utf8')
+for (const range of dshRange.split(' || ')) {
+  assert.ok(readme.includes(`\`${range}\``), `README.md must document DSH range ${range}`)
+  assert.ok(readmeEn.includes(`\`${range}\``), `README.en.md must document DSH range ${range}`)
+}
+console.log(`Checked ${count} JavaScript files, lint (${lint.files} files${eolListing === null ? ', no git index' : ''}), README defaults, package/protocol version and documented DSH ranges.`)
