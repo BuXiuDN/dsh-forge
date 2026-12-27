@@ -14,6 +14,27 @@ const stage = (id, acceptance, dependencies = []) => ({
 
 const plan = { planId: 'p1', goal: '目标', acceptance: ['全局'] }
 
+test('fresh evidence can resolve the same global failure without changing planned check counts', () => {
+  const target = 'the catalog has twelve entries'
+  const unrelated = 'all entries have prices'
+  const initial = stage('a', ['catalog is present'])
+  const retest = { ...stage('retest-1', [target, unrelated]), role: 'test' }
+  const runs = {
+    a: { status: 'completed', at: 1, checks: [{ index: 1, text: 'catalog is present', status: 'passed' }] },
+    'retest-1': { status: 'completed', at: 11, checks: [
+      { index: 1, text: target, status: 'passed', evidence: 'counted twelve entries in the catalog' },
+      { index: 2, text: unrelated, status: 'passed' },
+    ] },
+  }
+  const prior = { source: 'lead', at: 10, extraChecks: { items: [target, unrelated].map(text => ({
+    stageId: '', text, status: 'failed', reason: 'earlier inspection', source: 'lead',
+  })) } }
+  const summary = buildSummary(plan, { stages: [initial, retest] }, runs, {}, 'after-retest', prior, { source: 'host' })
+  assert.deepEqual([summary.checks.passed, summary.checks.total], [3, 3])
+  assert.deepEqual(summary.extraChecks.items.map(item => item.text), [unrelated])
+  assert.equal(prior.extraChecks.items.length, 2, 'the earlier summary keeps the original failed evidence')
+})
+
 test('summary statistics count completed deliveries separately from failed and skipped stages and preserve Markdown', () => {
   const markdown = '## 交付\n\n- **保留格式**\n\n```js\nconst ready = true\n```\n' + '说明'.repeat(400)
   const confirmed = { planId: 'p1', stages: [stage('a', ['a']), stage('b', ['b']), stage('c', ['c'])] }
@@ -26,6 +47,75 @@ test('summary statistics count completed deliveries separately from failed and s
 })
 
 const items = summary => summary.checks.items.map(item => [item.stageId, item.index, item.status, item.source])
+
+test('a successful retry clears stale stage leftovers and keeps independent Lead notes across summaries', () => {
+  const confirmed = { stages: [stage('a', ['a1']), stage('b', ['b1'])] }
+  const prior = buildSummary(plan, confirmed, {
+    a: { status: 'failed', diagnostic: 'old transport failure', leftovers: ['old stage issue'] },
+    b: { status: 'completed', leftovers: ['current stage issue'] },
+  }, { leftovers: ['independent manual review'] }, 'prior')
+  const runs = {
+    a: { status: 'completed', at: prior.at + 1, delivered: ['fixed'], checks: [{ index: 1, text: 'a1', status: 'passed' }] },
+    b: { status: 'completed', leftovers: ['current stage issue'] },
+  }
+  const host = buildSummary(plan, confirmed, runs, {}, 'host-after-retry', prior, { source: 'host' })
+  const lead = buildSummary(plan, confirmed, runs, {}, 'lead-after-retry', host)
+  for (const summary of [host, lead]) {
+    assert.equal(summary.stats.leftovers, 2)
+    assert.deepEqual(summary.leftovers, ['independent manual review', 'current stage issue'])
+    assert.deepEqual(summary.leftoverReasons, [
+      { code: 'lead', text: 'independent manual review' },
+      { code: 'stage_report', stageId: 'b', text: 'current stage issue' },
+    ])
+  }
+})
+
+test('leftover counts include items beyond the visible limit and retain matching origins for visible items', () => {
+  const confirmed = { stages: [stage('a', ['a1']), stage('b', ['b1'])] }
+  const notes = Array.from({ length: 31 }, (_, index) => `review ${index + 1}`)
+  const summary = buildSummary(plan, confirmed, { a: { status: 'completed', leftovers: [notes[0], ...notes.slice(1)] } }, {
+    leftovers: [notes[0], 'independent manual review', 'None.'],
+  }, 'overflow', null, { source: 'lead' })
+  assert.equal(summary.stats.leftovers, 32)
+  assert.equal(summary.leftoversOmitted, 2)
+  assert.equal(summary.leftovers.length, 30)
+  assert.deepEqual(summary.leftovers, summary.leftoverReasons.map(item => item.text))
+  assert.deepEqual(summary.leftoverReasons.slice(0, 3).map(item => item.code), ['lead', 'lead', 'stage_report'])
+})
+
+test('delivery metrics count each completed stage once and exclude fallbacks and missing reports', () => {
+  const confirmed = { planId: 'p1', stages: ['a', 'b', 'c'].map(id => stage(id, [id])) }
+  const runs = {
+    a: { status: 'completed', delivered: ['structured'] },
+    b: { status: 'completed', delivered: [] },
+    c: { status: 'completed', reportMissing: true, delivered: ['legacy child-only final text'] },
+  }
+  const summary = buildSummary(plan, confirmed, runs, {
+    delivered: [
+      { stageId: 'a', summary: 'curated delivery' },
+      { stageId: 'a', summary: 'curated delivery' },
+      { stageId: 'a', summary: 'more detail' },
+      { stageId: 'b', summary: '  ' },
+    ],
+  }, 'summary')
+  assert.deepEqual(summary.delivered.map(item => [item.stageId, item.status]), [
+    ['a', undefined], ['b', 'not_delivered'], ['c', 'no_report'],
+  ])
+  assert.equal(summary.delivered[0].summary, 'curated delivery\n\nmore detail')
+  assert.equal(summary.stats.delivered, 1)
+  assert.equal(summary.stats.completed, 3)
+})
+
+test('the total includes acceptance points from every stage of a full plan', () => {
+  const points = Array.from({ length: 30 }, (_, index) => `check ${index + 1}`)
+  const stages = Array.from({ length: 12 }, (_, index) => stage(`s${index + 1}`, points))
+  const checks = points.map((text, index) => ({ text, index: index + 1, status: 'passed' }))
+  const runs = Object.fromEntries(stages.map(item => [item.id, { status: 'completed', checks }]))
+  const summary = buildSummary(plan, { stages }, runs, {}, 'full-plan', null, { source: 'host' })
+  assert.equal(summary.checks.passed, 360)
+  assert.equal(summary.checks.total, 360)
+  assert.equal(summary.stats.leftovers, 0)
+})
 
 test('stage checks match acceptance points by index, then by text; unmatched points are Host-judged failed with the acceptance text', () => {
   const confirmed = { planId: 'p1', stages: [stage('a', ['a1', 'a2', 'a3', 'a4'])] }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { allSettledMessage, childPrompt, planDecisionMessage, POLICY, policyText, STAGE_REPORT_SCHEMA } from '../lib/prompt.js'
+import { allSettledData, allSettledMessage, childPrompt, planDecisionMessage, POLICY, policyText, reportFollowUpPrompt, STAGE_REPORT_SCHEMA, summaryDecisionMessage } from '../lib/prompt.js'
 
 test('stage prompt preserves task and criteria while requiring scope escalation through leftovers', () => {
   const value = childPrompt({ goal: 'cart', acceptance: ['works'], stage: {
@@ -11,6 +11,8 @@ test('stage prompt preserves task and criteria while requiring scope escalation 
   assert.ok(POLICY.includes('overlapping scopes are serialized'))
   assert.match(value, /Work visibly like a normal conversation/)
   assert.match(value, /visible in the child conversation/)
+  assert.match(value, /Return leftovers: \[\] when none remain/)
+  assert.match(reportFollowUpPrompt({ stage: { title: 'Report', acceptance: ['check'] } }), /Return leftovers: \[\] when none remain/)
 })
 
 test('stage prompt numbers acceptance points and the report schema requires index and a status enum', () => {
@@ -47,11 +49,14 @@ test('stage report uses only keywords accepted by the DSH structured-output subs
   assert.equal(STAGE_REPORT_SCHEMA.properties.checks.items.properties.index.type, 'integer')
 })
 
-test('POLICY describes the Host summary and the Lead enrichment rules instead of per-stage messages', () => {
-  assert.doesNotMatch(POLICY, /Stage results arrive as messages/)
+test('POLICY keeps the Host in charge and requires a concise Lead update', () => {
+  assert.match(POLICY, /Wait for their decision before changing the affected stage/)
   assert.match(POLICY, /writes the task summary itself/)
   assert.match(POLICY, /cannot upgrade a point the stage reported failed or skipped/)
   assert.match(POLICY, /counted separately/)
+  assert.match(POLICY, /Give each required delivery outcome an acceptance point/)
+  assert.match(POLICY, /explicitly expects a negative test to reject or fail/)
+  assert.match(POLICY, /record it as a failed global check with an empty stageId/)
 })
 
 test('the all-settled notice lists the acceptance text that did not pass and says the summary is optional', () => {
@@ -60,30 +65,36 @@ test('the all-settled notice lists the acceptance text that did not pass and say
     { id: 'b', title: 'B', acceptance: ['docs'] },
   ]
   const runs = {
-    a: { status: 'completed', delivered: ['done'], checks: [{ index: 1, text: 'compiles', status: 'passed' }, { index: 2, text: 'tests pass', status: 'failed', evidence: '1 failing' }], leftovers: [] },
+    a: { status: 'completed', delivered: ['done'], files: ['src\\cart.js', '../outside.js', '/outside.js', 'D:/outside.js'], checks: [{ index: 1, text: 'compiles', status: 'passed', evidence: 'build: exit 0' }, { index: 2, text: 'tests pass', status: 'failed', evidence: '1 failing' }], leftovers: [] },
     b: { status: 'skipped', delivered: [], checks: [], leftovers: [] },
   }
-  const message = allSettledMessage({ planId: 'p1' }, stages, runs, { checks: { passed: 1, total: 3 } })
+  const message = allSettledMessage({ planId: 'p1', goal: 'Deliver a catalog', confirmed: { acceptance: ['List twelve entries'] } }, stages, runs, { checks: { passed: 1, total: 3 } })
   assert.match(message, /1\/3/)
   const fence = /```json\n([\s\S]*?)\n```/.exec(message)
   assert.ok(fence, 'the machine data is one fenced json block')
   assert.ok(message.indexOf(fence[0]) > message.indexOf('阶段结果'), 'human text comes before the json block')
-  assert.ok(message.trimEnd().endsWith('没有补充时直接结束本回合，等待用户决定。'), 'the instruction closes the message')
+  assert.ok(message.trimEnd().endsWith('然后等待用户决定。'), 'the instruction closes the message')
+  assert.match(message, /最新的验收通过数量/)
   const data = JSON.parse(fence[1])
   assert.equal(data.planId, 'p1')
+  assert.equal(data.goal, 'Deliver a catalog')
+  assert.deepEqual(data.globalAcceptance, ['List twelve entries'])
   assert.deepEqual(data.stages.map(item => [item.id, item.acceptance, item.notPassed.map(point => [point.point, point.text, point.status])]), [
     ['a', { passed: 1, total: 2 }, [['A2', 'tests pass', 'failed']]],
     ['b', { passed: 0, total: 1 }, [['A1', 'docs', 'skipped']]],
   ])
   assert.equal(data.stages[0].notPassed[0].evidence, '1 failing')
+  assert.deepEqual(data.stages[0].files, ['src/cart.js'])
+  assert.deepEqual(data.stages[0].reportedPassed, [{ point: 'A1', text: 'compiles', evidence: 'build: exit 0' }])
+  assert.match(message, /独立查看关键工作区文件/)
   assert.match(message, /未通过 A2：tests pass（证据：1 failing）/)
-  assert.match(message, /checks 可省略/)
+  assert.match(message, /可以调用一次 forge_report_summary/)
   assert.doesNotMatch(allSettledMessage({ planId: 'p1' }, stages, runs), /Host 已按阶段报告生成/)
 })
 
 test('the all-settled notice accepts localized copy for the expanded body', () => {
   const stages = [{ id: 'a', title: 'Build', acceptance: ['builds'] }]
-  const runs = { a: { status: 'failed', checks: [{ index: 1, text: 'builds', status: 'failed' }], leftovers: ['retry later'] } }
+  const runs = { a: { status: 'failed', reasonCode: 'child_error_without_report', leftovers: ['retry later'] } }
   const message = allSettledMessage({ planId: 'p1' }, stages, runs, { checks: { passed: 0, total: 1 } }, {
     head: 'All selected stages finished ({passed}/{total}).',
     noSummaryHead: 'All selected stages finished.',
@@ -93,12 +104,30 @@ test('the all-settled notice accepts localized copy for the expanded body', () =
     evidence: ' (evidence: {evidence})',
     leftovers: 'Leftovers: {items}',
     diagnostic: 'Diagnostic: {text}',
+    childErrorWithoutReport: 'The Host reported an execution error and no structured stage report arrived.',
+    review: 'Inspect the workspace independently.',
     instruction: 'End the turn.',
   })
-  for (const text of ['All selected stages finished (0/1).', 'Stage results:', 'Acceptance: 0/1 passed', 'Not passed A1: builds', 'Leftovers: retry later', 'End the turn.']) {
+  for (const text of ['All selected stages finished (0/1).', 'Stage results:', 'Acceptance: 0/1 passed', 'Not passed A1: builds', 'Leftovers: retry later',
+    'The Host reported an execution error and no structured stage report arrived.', 'End the turn.']) {
     assert.ok(message.includes(text), text)
   }
   assert.doesNotMatch(message, /阶段结果|验收/)
+})
+
+test('review excerpts are bounded and prioritize reported passes with check evidence', () => {
+  const acceptance = Array.from({ length: 10 }, (_, index) => `criterion ${index + 1}`)
+  const stage = { id: 'a', title: 'Review', acceptance }
+  const checks = acceptance.map((text, index) => ({ index: index + 1, text, status: 'passed',
+    ...(index < 8 ? {} : { evidence: 'verified /private/synthetic/path' }) }))
+  const files = acceptance.map((_text, index) => `src/item${index}.js`)
+  const [result] = allSettledData({ planId: 'p1' }, [stage], { a: { status: 'completed', checks, files } })
+  assert.deepEqual(result.acceptance, { passed: 10, total: 10 })
+  assert.equal(result.files.length, 6)
+  assert.equal(result.filesOmitted, 4)
+  assert.deepEqual(result.reportedPassed[0], { point: 'A9', text: 'criterion 9', evidence: 'verified [absolute path]' })
+  assert.equal(result.reportedPassed.length, 6)
+  assert.equal(result.reportedPassedOmitted, 4)
 })
 
 test('the plan-start wake message is human and carries no stage ids', () => {
@@ -115,6 +144,23 @@ test('read-only stage prompt forbids file changes instead of describing a write 
   assert.ok(value.includes('do not create, modify, or delete any file'))
   assert.equal(value.includes('Declared write scope'), false)
   assert.equal(value.includes('Do not expand your declared write scope'), false)
+})
+
+test('retest and retest retry prompts limit work to verification without file mutations', () => {
+  const value = childPrompt({ goal: 'g', acceptance: [], stage: {
+    id: 'retest-1', role: 'test', title: 'Retest', description: 'Verify totals', acceptance: ['totals'],
+  }, retry: { feedback: 'recheck the totals', leftovers: ['check did not run'] } })
+  assert.match(value, /Verify the requested checks against the existing work/)
+  assert.match(value, /Do not create, modify, or delete project files/)
+  assert.match(value, /Recheck the unresolved verification points/)
+  assert.doesNotMatch(value, /Fix what the previous attempt|write scope/)
+})
+
+test('new-plan rework passes the user feedback as a separate block and requires confirmation', () => {
+  const note = 'Adjust the target.\nKeep the original folder intact.'
+  const message = summaryDecisionMessage('rework', { note })
+  assert.ok(message.includes(`\n${note}\n\n`))
+  assert.match(message, /等待用户确认后，由 Host 启动执行/)
 })
 
 test('policy follows maxStages and forbids internal identifiers in user replies', () => {

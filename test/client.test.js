@@ -573,7 +573,7 @@ test('progress rows localize structured failure reasons and leave raw diagnostic
     })
     const PlanCard = registered.find(item => item.options.name === 'conversation.chat.turnTail').component
     const stage = (id) => ({ id, title: id, description: id, acceptance: ['ok'], dependencies: [], selected: true, route: null })
-    const confirmed = { planId: 'p1', acceptance: ['a'], stages: [stage('a'), stage('b')] }
+    const confirmed = { planId: 'p1', acceptance: ['a'], stages: [stage('a'), stage('b'), stage('c')] }
     const plan = { planId: 'p1', callId: 'c1', goal: 'g', acceptance: ['a'], stages: confirmed.stages, proposedAt: 1, confirmed, closed: false, revision: 2, lastDecision: null, turn: 7 }
     const diagnostic = 'synthetic transport error'
     const forge = {
@@ -581,6 +581,7 @@ test('progress rows localize structured failure reasons and leave raw diagnostic
       runs: {
         a: { status: 'failed', attempt: 1, delivered: [], checks: [], leftovers: [], stopReason: 'error', failureCode: 'permission', diagnostic },
         b: { status: 'interrupted', attempt: 1, delivered: [], checks: [], leftovers: [], stopReason: 'error', reasonCode: 'restarted', diagnostic: 'synthetic restart log' },
+        c: { status: 'failed', attempt: 1, stopReason: 'error', failureCode: 'unknown', reasonCode: 'child_error_without_report' },
       },
     }
     const html = render(stubReact.createElement(PlanCard, {
@@ -590,6 +591,8 @@ test('progress rows localize structured failure reasons and leave raw diagnostic
     }))
     assert.ok(html.includes('failure_permission'))
     assert.ok(html.includes('reason_restarted'))
+    assert.ok(html.includes('reason_child_error_without_report'))
+    assert.ok(!html.includes('failure_unknown'), 'the structured outcome takes precedence over generic failure')
     assert.ok(!html.includes(diagnostic), 'raw diagnostics are collapsed by default')
     assert.ok(!html.includes('synthetic restart log'))
     assert.ok(!html.includes('noDelivered'), 'a failed stage no longer reads as "no delivery summary"')
@@ -713,8 +716,8 @@ test('a cancelled plan keeps a closing card with replan and turn-off actions', a
 // Round 2, item 4: the summary card stays after a decision and shows the
 // handled state (its "handled" branch used to be unreachable).
 
-test('the plan card expands nonblank replan feedback and submits remembered and edited choices', async t => {
-  const cells = [], effects = [], posts = []
+test('the plan card loads initial efforts, submits edited choices and keeps validation visible', async t => {
+  const cells = [], effects = [], posts = [], modelRequests = []
   let i = 0
   const react = { ...stubReact,
     useState(initial) {
@@ -734,7 +737,12 @@ test('the plan card expands nonblank replan feedback and submits remembered and 
       effects.push(() => { last?.clean?.(); cell.clean = effect() })
     },
   }
-  const route = { provider: 'local', model: 'base' }
+  const route = { provider: 'local', model: 'base', reasoningEffort: 'low' }
+  const current = { provider: route.provider, model: 'current', reasoningEffort: 'low' }
+  const efforts = { efforts: [{ id: 'low' }, { id: 'high' }], defaultEffort: 'low' }
+  let resolveSlow
+  let rejectStart = false
+  const slow = new Promise(resolve => { resolveSlow = resolve })
   const first = { ...stage('impl-key'), title: 'Build the cart', description: 'Implement the cart.', summary: 'Build it', exclusive: true }
   const second = { ...stage('verify-key', ['impl-key']), title: 'Verify the cart', description: 'Run the cart tests.', acceptance: ['passes'] }
   const plan = { planId: 'p1', callId: 'c1', turn: 7, confirmed: null, stages: [first, second], goal: 'g', closed: false,
@@ -743,9 +751,14 @@ test('the plan card expands nonblank replan feedback and submits remembered and 
     const body = options?.body ? JSON.parse(options.body) : null
     const key = String(url).split('?')[0].split('/').at(-1)
     if (key === 'decide') posts.push(body)
+    const model = new URL(url, 'http://localhost').searchParams.get('model')
+    if (key === 'model-info') modelRequests.push(model)
     const value = key === 'preflight' ? { results: body.routes.map(() => ({ ok: true })) }
-      : key === 'models' ? { providers: [{ id: route.provider, models: [{ id: route.model }] }] }
-        : { status: 'accepted' }
+      : key === 'models' ? { current, providers: [{ id: route.provider, models: [route.model, current.model, 'slow', 'plain'].map(id => ({ id })) }] }
+        : key === 'model-info' ? model === 'slow' ? await slow : model === 'plain' ? { efforts: [] } : efforts
+          : rejectStart && body?.decision?.kind === 'start'
+            ? { status: 'rejected', reason: 'Review the plan', fields: [{ field: 'stages[1].acceptance', message: 'Complete the criterion' }] }
+            : { status: 'accepted' }
     return { ok: true, json: async () => ({ ok: true, value }) }
   }, {}, react)
   client.mod.apply(client.ctx)
@@ -765,8 +778,36 @@ test('the plan card expands nonblank replan feedback and submits remembered and 
   }
   const buttons = (node, label) => findAll(node, element => element.type === 'button' && render(element) === label)
   const labeled = (node, label) => findAll(node, element => element.props['aria-label'] === label)[0]
+  const changed = value => ({ target: { value } })
+  const tick = () => new Promise(resolve => setImmediate(resolve))
   tree()
+  await tick()
+  tree()
+  await tick()
   let view = tree()
+  assert.deepEqual(modelRequests.sort(), ['base', 'current'], 'remembered and inherited routes load their capabilities on mount')
+  assert.equal(labeled(view, 'Build the cart effort').props.value, 'low')
+  assert.equal(labeled(view, 'Verify the cart effort').props.value, 'low')
+  labeled(view, 'Verify the cart modelLabel').props.onChange(changed('local\u0000slow'))
+  view = tree()
+  assert.equal(labeled(view, 'Verify the cart effort'), undefined)
+  labeled(view, 'Verify the cart modelLabel').props.onChange(changed('local\u0000plain'))
+  tree()
+  await tick()
+  resolveSlow(efforts)
+  await tick()
+  view = tree()
+  assert.equal(labeled(view, 'Verify the cart effort'), undefined, 'late capability responses cannot replace the current unsupported model')
+  labeled(view, 'Verify the cart modelLabel').props.onChange(changed(''))
+  view = tree()
+  labeled(view, 'Verify the cart effort').props.onChange(changed('high'))
+  view = tree()
+  assert.equal(labeled(view, 'Verify the cart modelLabel').props.value, 'local\u0000current')
+  labeled(view, 'Verify the cart effort').props.onChange(changed(''))
+  view = tree()
+  assert.equal(labeled(view, 'Verify the cart modelLabel').props.value, '', 'clearing the inherited effort restores inheritance')
+  labeled(view, 'Verify the cart effort').props.onChange(changed('high'))
+  view = tree()
   assert.equal(buttons(view, 'start')[0].props.disabled, true)
   assert.match(render(view), /remembered criterion/)
   assert.match(render(view), /stageExclusive/)
@@ -789,6 +830,7 @@ test('the plan card expands nonblank replan feedback and submits remembered and 
   assert.equal(buttons(view, 'start')[0].props.disabled, false)
   await buttons(view, 'start')[0].props.onClick()
   assert.deepEqual(posts[0].decision.stages[0], { id: 'impl-key', selected: true, route, title: 'Edited title', acceptance: ['remembered criterion'] })
+  assert.deepEqual(posts[0].decision.stages[1].route, { ...current, reasoningEffort: 'high' })
   const onFeedbackKey = labeled(view, 'feedback').props.onKeyDown
   const shortcut = { key: 'Enter', ctrlKey: true, preventDefault() { assert.fail('IME composition must not submit') } }
   onFeedbackKey({ ...shortcut, nativeEvent: { isComposing: true } })
@@ -798,6 +840,12 @@ test('the plan card expands nonblank replan feedback and submits remembered and 
   assert.equal(prevented, true)
   await new Promise(resolve => setImmediate(resolve))
   assert.deepEqual(posts[1].decision, { kind: 'replan', feedback: 'replanSplit' })
+  rejectStart = true
+  await buttons(tree(), 'start')[0].props.onClick()
+  view = tree()
+  const error = findByClass(view, 'dsh-fm-error')
+  assert.match(render(error), /Review the plan.*Verify the cart.*Complete the criterion/)
+  assert.equal(findByClass(findByClass(view, 'dsh-fm-plan-scroll'), 'dsh-fm-error'), undefined)
 })
 
 test('the summary card stays after accept, retest and rework with a handled state', async () => {
@@ -1101,7 +1149,7 @@ test('dependency waits, blocked stages and Host queues show different next steps
     const tree = client.tree(progressText)
     assert.match(render(progressRow(tree, '阶段 wait')), /WAIT 阶段 upstream/)
     assert.match(render(progressRow(tree, '阶段 blocked')), /statusBlocked.*BLOCKED 阶段 broken/)
-    assert.match(render(progressRow(tree, '阶段 upstream')), /statusRunning.*runningHint/)
+    assert.match(render(progressRow(tree, '阶段 upstream')), /statusRunning/)
     assert.match(render(progressRow(tree, '阶段 capacity')), /queueCapacity/)
     assert.match(render(progressRow(tree, '阶段 route')), /queueRoute/)
     assert.doesNotMatch(render(progressRow(tree, '阶段 route')), /modelMismatch|temporary route lookup/)
@@ -1246,6 +1294,8 @@ test('uses Host timings and stage titles, collapses after a summary, and does no
       criticalPath: { durationMs: 1500, stageIds: ['a', 'b'] } })
     assert.match(render(tree()), /2\/2 · elapsed 1m 6s/)
     assert.match(render(tree()), /path 阶段 a → 阶段 b 1s/)
+    assert.doesNotMatch(render(progressRow(tree(), '阶段 a')), /1s/)
+    progressButton(progressRow(tree(), '阶段 a'), 'expand').props.onClick()
     assert.match(render(progressRow(tree(), '阶段 a')), /1s/)
     assert.doesNotMatch(render(progressRow(tree(), '阶段 a')), /4s/)
     client.forge.summary = { planId: 'p1' }
@@ -1310,6 +1360,24 @@ test('retry waiting displays the scheduled attempt, count and diagnostic instead
     const markdown = findElement(tree(), 'markdown-el')
     assert.equal(markdown.props.text, '**network failure**')
     assert.equal(markdown.props.streaming, false)
+  } finally { await client.unload() }
+})
+
+test('a completed stage retains retry reasons in the collapsed stage details', async () => {
+  const state = progressHooks()
+  const client = await progressHarness({ a: { status: 'completed', attempt: 3, retryHistory: [
+    { fromAttempt: 1, toAttempt: 2, trigger: 'automatic', reason: 'network' },
+    { fromAttempt: 2, toAttempt: 3, trigger: 'manual', reason: 'user_requested' },
+  ] } }, {}, state.react)
+  const t = key => ({ retryHistory: 'Recent retries ({n})', retryHistoryEntry: '{from} to {to} {reason}' })[key] ?? key
+  const tree = () => state.draw(client, t)
+  try {
+    assert.doesNotMatch(render(tree()), /Recent retries|retryReason/)
+    progressButton(tree(), 'expand').props.onClick()
+    assert.match(render(tree()), /Recent retries \(2\)/)
+    assert.deepEqual(findAll(tree(), node => node.type === 'markdown-el').map(node => node.props.text), [
+      '1 to 2 retryReason_network', '2 to 3 retryReason_user_requested',
+    ])
   } finally { await client.unload() }
 })
 
@@ -1391,18 +1459,78 @@ test('summary details mount Markdown only while open and preserve exact source',
     const Tail = client.registered.find(item => item.options.name === 'conversation.chat.turnTail').component
     const markdown = '## Full report\n\n```js\nconst total = 2\n```\n\n' + 'details '.repeat(2000)
     const plan = { planId: 'lazy', callId: 'plan', turn: 1, confirmed: { stages: [stage('a')] }, closed: false }
+    const commentary = 'Built and checked the cart.\n\nA second paragraph with context.'
     const forge = { active: true, plan, runs: { a: { status: 'completed' } }, decided: null,
-      summary: { planId: 'lazy', callId: 'summary', turn: 2, delivered: [{ title: 'Result', summary: markdown }], checks: { passed: 1, total: 1, items: [] }, leftovers: [] } }
-    const tail = Tail({ t: key => key, sessionId: 's1', turn: { turn: 2, end: {} }, useProjection: () => forge })
+      summary: { planId: 'lazy', callId: 'summary', turn: 2, commentary,
+        delivered: [{ title: 'Result', summary: markdown }, { stageId: 'b', title: 'Checks', status: 'no_report', summary: 'old Host text' }],
+        checks: { passed: 1, total: 1, items: [] }, extraChecks: { items: [{ text: 'additional check', status: 'failed' }] }, leftovers: [] } }
+    const labels = { summaryExtraFailed: '{n} additional checks failed', summaryRisk: '{stages} unverified',
+      summaryLeftoverRisk: '{n} items to review', summaryLeftoversOmitted: '{shown} shown, {omitted} omitted' }
+    const tail = Tail({ t: key => labels[key] ?? key, sessionId: 's1', turn: { turn: 2, end: {} }, useProjection: () => forge })
     const summaryNode = tail.children.flat().find(node => typeof node?.type === 'function' && node.props.callId === 'summary')
     const tree = () => { cursor = 0; return summaryNode.type(summaryNode.props) }
     assert.equal(findAll(tree(), node => node.type === 'markdown-el').length, 0)
+    assert.match(render(tree()), /Built and checked the cart.*1 additional checks failed.*1 unverified/)
+    assert.doesNotMatch(render(tree()), /summaryReview/)
+    assert.equal(render(findAll(tree(), node => node.props?.['data-stat'] === 'checksCount')[0]), 'checksCount1/1')
+    assert.doesNotMatch(render(tree()), /second paragraph|summaryAllPassed/)
+    const delivered = findAll(tree(), node => node.props?.['data-stat'] === 'deliveredCount')[0]
+    assert.equal(render(delivered), 'deliveredCount1', 'missing reports do not increase the delivery count')
     findAll(tree(), node => node.props?.['data-stat'] === 'deliveredCount')[0].props.onToggle({ currentTarget: { open: true } })
     const markdownNodes = findAll(tree(), node => node.type === 'markdown-el')
-    assert.equal(markdownNodes.length, 1)
+    assert.equal(markdownNodes.length, 2)
     assert.equal(markdownNodes[0].props.text, `### Result\n\n${markdown}`)
+    assert.equal(markdownNodes[1].props.text, '### Checks\n\ndeliveryUnverified')
     findAll(tree(), node => node.props?.['data-stat'] === 'deliveredCount')[0].props.onToggle({ currentTarget: { open: false } })
     assert.equal(findAll(tree(), node => node.type === 'markdown-el').length, 0)
+    const notes = findAll(tree(), node => node.type === 'details' && render(node.children[0]) === 'summaryDetails')[0]
+    notes.props.onToggle({ currentTarget: { open: true } })
+    assert.equal(findAll(tree(), node => node.type === 'markdown-el')[0].props.text, commentary)
+    forge.summary.extraChecks.items = []
+    forge.summary.delivered.pop()
+    forge.summary.leftovers = ['Check the remaining fixture']
+    assert.match(render(tree()), /1 items to review/)
+    assert.doesNotMatch(render(tree()), /summaryAllPassed/)
+    forge.summary.leftoversOmitted = 2
+    assert.match(render(tree()), /3 items to review/)
+    findAll(tree(), item => item.props?.['data-stat'] === 'leftoversCount')[0].props.onToggle({ currentTarget: { open: true } })
+    assert.match(render(tree()), /1 shown, 2 omitted/)
+  } finally { await client.unload() }
+})
+
+test('the summary offers replanning directly and preserves a stage rework draft when switching to it', async () => {
+  const slots = []
+  let cursor = 0
+  const react = { ...stubReact, useState(initial) {
+    const index = cursor++
+    if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial
+    return [slots[index], value => { slots[index] = typeof value === 'function' ? value(slots[index]) : value }]
+  } }
+  const decisions = []
+  const client = await makeClient(async (_url, options) => {
+    const body = JSON.parse(options.body)
+    if (body.decision) decisions.push(body.decision)
+    return { ok: true, json: async () => ({ ok: true, value: { status: 'accepted' } }) }
+  }, {}, react)
+  client.mod.apply(client.ctx)
+  try {
+    const Tail = client.registered.find(item => item.options.name === 'conversation.chat.turnTail').component
+    const plan = { planId: 'test-plan', callId: 'plan', turn: 1, confirmed: { stages: [stage('a')] }, closed: false }
+    const forge = { active: true, plan, runs: { a: { status: 'completed' } }, decided: null,
+      summary: { planId: plan.planId, callId: 'summary', turn: 2, checks: { passed: 1, total: 1, items: [] }, leftovers: [] } }
+    const tail = Tail({ t: key => key, sessionId: 's1', turn: { turn: 2, end: {} }, useProjection: () => forge })
+    const node = tail.children.flat().find(item => typeof item?.type === 'function' && item.props.callId === 'summary')
+    const tree = () => { cursor = 0; return node.type(node.props) }
+    const note = 'Change the criterion.\nPresent a new plan for approval first.'
+    assert.ok(progressButton(tree(), 'redoAll'))
+    progressButton(tree(), 'rework').props.onClick()
+    findElement(tree(), 'textarea').props.onChange({ target: { value: note } })
+    progressButton(tree(), 'redoAll').props.onClick()
+    assert.equal(findElement(tree(), 'textarea').props.value, note)
+    assert.equal(findElement(tree(), 'textarea').props.maxLength, 2000)
+    assert.equal(findElement(tree(), 'fieldset'), undefined)
+    await progressButton(tree(), 'requestReplan').props.onClick()
+    assert.deepEqual(decisions, [{ kind: 'rework', note }])
   } finally { await client.unload() }
 })
 
@@ -1578,6 +1706,25 @@ test('same-turn plan and multiple summary cards are all retained once with froze
     assert.ok(render(client.row('old-summary-call', 'forge_report_summary')).includes('decided'))
     assert.ok(render(client.row('second-summary-call', 'forge_report_summary')).includes('decided'))
   } finally { await client.unload() }
+})
+
+test('an archived Host summary stays once on the plan turn during and after manual retry', async () => {
+  const old = transcriptFixture({ decision: null, planTurn: 3, summaryTurn: null, closed: false })
+  old.summary = { ...old.summary, source: 'host', turn: undefined, commentary: 'Previous attempt' }
+  const recent = { ...old.summary, callId: 'host:next', commentary: 'New attempt', checks: { passed: 2, total: 2, items: [] }, leftovers: [],
+    stats: { delivered: 2, completed: 2, totalStages: 2, leftovers: 0 } }
+  for (const summary of [null, recent]) {
+    const forge = { active: true, ...old, summary, history: [{ kind: 'summary', ...old }] }
+    const client = await transcriptHarness(forge)
+    try {
+      const tail = client.tail(3)
+      assert.equal(cardNodes(tail).length, summary === null ? 2 : 3)
+      assert.equal(render(tail).match(/Previous attempt/g)?.length, 1)
+      assert.equal(render(tail).match(/New attempt/g)?.length ?? 0, summary === null ? 0 : 1)
+      assert.equal(buttonLabels(tail).filter(label => label === 'redoAll').length, summary === null ? 0 : 1)
+      assert.match(render(tail), /historyReadonly/)
+    } finally { await client.unload() }
+  }
 })
 
 // Settings regression harness: persistent hook slots and refs model rerenders;

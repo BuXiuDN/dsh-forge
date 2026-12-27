@@ -269,15 +269,18 @@ test('a follow-up without a report, or one that cannot start, settles needs_atte
   const h = harness([stage('a'), stage('b')])
   h.scheduler.launch(h.agent, 'plan-1')
   await flush()
+  const workingChild = h.find('forge:a#1').childId
   h.resolve('forge:a#1', { stopReason: 'completed', output: [{ type: 'text', text: 'prose only' }] })
   await flush()
+  assert.ok(h.find('forge:a#1-report').prompt.includes('prose only'), 'the report follow-up still has the child output')
   h.resolve('forge:a#1-report', { stopReason: 'completed', output: [{ type: 'text', text: 'still prose' }] })
   await flush()
   const run = h.state().runs.a
   assert.equal(run.status, 'completed')
   assert.equal(run.reportMissing, true)
   assert.equal(run.attention, 'no_report')
-  assert.deepEqual(run.delivered, ['prose only'])
+  assert.deepEqual(run.delivered, [], 'child prose is not a verified delivery')
+  assert.equal(run.childSessionId, workingChild, 'the stage still links the working child')
   assert.equal(h.started.filter(item => item.label.startsWith('forge:a#')).length, 2)
 
   const start = h.scheduler.deps.startActivation

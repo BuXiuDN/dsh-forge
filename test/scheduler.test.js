@@ -16,6 +16,7 @@ import {
 } from '../lib/scheduler.js'
 import { forgeProjectionDefinition, emptyState } from '../lib/projection.js'
 import { RECORD } from '../lib/events.js'
+import { buildSummary } from '../lib/summary.js'
 
 const harnessSchedulers = new Set()
 test.afterEach(async () => {
@@ -385,16 +386,21 @@ test('a first-step guard mismatch retains the child and does not auto retry', as
 test('automatic retries wait 2s and 10s, preserve routes and stop after two failures', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const route = { provider: 'p', model: 'm' }
-  const harness = makeHarness([{ ...stage('a'), expectedRoute: route }, stage('c')], { autoRetry: true })
+  const harness = makeHarness([{ ...stage('a'), expectedRoute: route, writeScope: undefined, readOnly: true }, stage('c')], { autoRetry: true })
   t.after(() => harness.scheduler.abortAll())
   harness.scheduler.launch(harness.agent, 'plan-1')
   await microtasks()
-  harness.resolve('forge:a', { stopReason: 'error', diagnostic: 'network lost', output: [] })
+  harness.resolve('forge:a', { stopReason: 'error', diagnostic: 'ECONNRESET synthetic diagnostic', output: [], forgeWorkStarted: false })
   await microtasks()
   assert.equal(harness.state().runs.a.status, 'retry_wait')
   assert.equal(harness.state().runs.a.autoRetries, 1)
   assert.equal(harness.state().runs.a.attempt, 2)
   assert.equal(harness.state().runs.a.childSessionId, 'child-1')
+  const events = harness.log.filter(event => [RECORD.stageSettled, RECORD.stageRetryScheduled].includes(event.type))
+  assert.deepEqual(events.map(event => event.type), [RECORD.stageSettled, RECORD.stageRetryScheduled])
+  assert.equal(events[0].data.attempt, 1)
+  assert.equal(events[1].data.retryReason, 'network')
+  assert.equal(events[1].data.diagnostic, undefined)
   harness.completed('forge:c')
   await microtasks()
   assert.equal(harness.started.filter(item => item.label === 'forge:a').length, 1, 'free capacity must not advance the backoff')
@@ -406,7 +412,7 @@ test('automatic retries wait 2s and 10s, preserve routes and stop after two fail
   await microtasks()
   assert.equal(harness.started.length, 3)
   assert.deepEqual(harness.started[2].options, route)
-  harness.resolve('forge:a', { stopReason: 'aborted', output: [] })
+  harness.resolve('forge:a', { stopReason: 'error', diagnostic: 'ETIMEDOUT', output: [], forgeWorkStarted: false })
   await microtasks()
   assert.equal(harness.state().runs.a.autoRetries, 2)
   t.mock.timers.tick(9999)
@@ -419,6 +425,10 @@ test('automatic retries wait 2s and 10s, preserve routes and stop after two fail
   await microtasks()
   assert.equal(harness.state().runs.a.status, 'failed')
   assert.equal(harness.state().runs.a.attempt, 3)
+  assert.deepEqual(harness.state().runs.a.retryHistory.map(({ fromAttempt, toAttempt, trigger, reason }) => ({ fromAttempt, toAttempt, trigger, reason })), [
+    { fromAttempt: 1, toAttempt: 2, trigger: 'automatic', reason: 'network' },
+    { fromAttempt: 2, toAttempt: 3, trigger: 'automatic', reason: 'timeout' },
+  ])
   assert.equal(harness.nudges(), 1)
 })
 
@@ -437,11 +447,11 @@ test('completed work with failed checks does not auto rerun', async t => {
 
 test('stop cancels automatic retry waits and never starts another activation', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const harness = makeHarness([stage('a')], { autoRetry: true })
+  const harness = makeHarness([{ ...stage('a'), writeScope: undefined, readOnly: true }], { autoRetry: true })
   t.after(() => harness.scheduler.abortAll())
   harness.scheduler.launch(harness.agent, 'plan-1')
   await microtasks()
-  harness.resolve('forge:a', { stopReason: 'error', output: [] })
+  harness.resolve('forge:a', { stopReason: 'error', diagnostic: 'ECONNRESET', output: [], forgeWorkStarted: false })
   await microtasks()
   harness.scheduler.stop(harness.agent, 'plan-1')
   t.mock.timers.tick(30000)
@@ -456,7 +466,7 @@ test('retry_wait recovery uses its persisted deadline and retry budget', async t
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const harness = makeHarness([stage('a')], { autoRetry: true })
   t.after(() => harness.scheduler.abortAll())
-  harness.apply(RECORD.stageRetryScheduled, { planId: 'plan-1', stageId: 'a', attempt: 3, autoRetries: 2, route: { provider: 'p', model: 'm' }, retryAt: Date.now() + 5000, at: Date.now() })
+  harness.apply(RECORD.stageRetryScheduled, { planId: 'plan-1', stageId: 'a', attempt: 3, autoRetries: 2, retryReason: 'network', route: { provider: 'p', model: 'm' }, retryAt: Date.now() + 5000, at: Date.now() })
   assert.equal(harness.scheduler.scheduleRecovery(harness.agent, 'plan-1', 'a'), true)
   await microtasks()
   assert.equal(harness.started.length, 0)
@@ -472,6 +482,70 @@ test('retry_wait recovery uses its persisted deadline and retry budget', async t
   await microtasks()
 })
 
+test('an old retry wait without a recorded safe cause becomes an interrupted outcome', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const h = makeHarness([stage('a')], { autoRetry: true })
+  t.after(() => h.scheduler.abortAll())
+  h.apply(RECORD.stageRetryScheduled, { planId: 'plan-1', stageId: 'a', attempt: 2, autoRetries: 1, retryAt: Date.now(), at: Date.now() })
+  assert.equal(h.scheduler.scheduleRecovery(h.agent, 'plan-1', 'a'), false)
+  t.mock.timers.tick(30000)
+  await microtasks()
+  assert.equal(h.started.length, 0)
+  assert.equal(h.scheduler.hasRun(h.session), false)
+  assert.equal(h.state().runs.a.attempt, 1)
+  assert.equal(h.state().runs.a.reasonCode, 'result_unknown')
+  assert.equal(h.state().runs.a.retryHistory[0].reason, 'legacy_automatic')
+})
+
+test('read-only work with text output and a transport error waits for an explicit retry', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const h = makeHarness([{ ...stage('a'), writeScope: undefined, readOnly: true }], { autoRetry: true })
+  t.after(() => h.scheduler.abortAll())
+  h.scheduler.launch(h.agent, 'plan-1')
+  await microtasks()
+  h.resolve('forge:a', { stopReason: 'error', diagnostic: 'ECONNRESET', output: [{ type: 'text', text: '2 + 3 = 5' }], forgeWorkStarted: true })
+  await microtasks()
+  t.mock.timers.tick(30000)
+  await microtasks()
+  assert.equal(h.started.length, 1)
+  assert.equal(h.state().runs.a.status, 'failed')
+  assert.equal(h.state().runs.a.reasonCode, 'result_unknown')
+  assert.deepEqual(h.state().runs.a.delivered, [])
+  assert.equal(h.state().runs.a.childSessionId, 'child-1')
+  h.apply(RECORD.stageAction, { planId: 'plan-1', stageId: 'a', action: 'retry', at: Date.now() })
+  h.scheduler.retry(h.agent, 'plan-1', 'a', null, 2)
+  await microtasks()
+  h.completed('forge:a')
+  await microtasks()
+  assert.equal(h.state().runs.a.status, 'completed')
+  assert.equal(h.state().runs.a.reasonCode, undefined)
+  assert.equal(h.state().runs.a.retryHistory[0].reasonCode, 'result_unknown')
+})
+
+test('host error with visible output and no report is diagnosed without assuming success', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const h = makeHarness([{ ...stage('a'), writeScope: undefined, readOnly: true }, stage('b', ['a'])], { autoRetry: true })
+  t.after(() => h.scheduler.abortAll())
+  h.scheduler.launch(h.agent, 'plan-1')
+  await microtasks()
+  h.resolve('forge:a', { stopReason: 'error', output: [{ type: 'text', text: '2 + 3 = 5' }], forgeWorkStarted: true })
+  await microtasks()
+  t.mock.timers.tick(30000)
+  await microtasks()
+  const { plan, runs } = h.state()
+  assert.equal(runs.a.status, 'failed')
+  assert.equal(runs.a.reasonCode, 'child_error_without_report')
+  assert.equal(runs.a.childSessionId, 'child-1')
+  assert.deepEqual(runs.a.delivered, [])
+  assert.deepEqual(runs.a.checks, [])
+  assert.equal(statusOf(plan.confirmed, runs, 'b'), 'blocked')
+  const summary = buildSummary(plan, plan.confirmed, runs, {}, 'synthetic-summary', null, { source: 'host' })
+  assert.equal(summary.stats.delivered, 0)
+  assert.equal(summary.checks.passed, 0)
+  assert.deepEqual(h.started.map(item => item.rawLabel), ['forge:a#1'])
+  assert.equal(h.log.some(event => event.type === RECORD.stageRetryScheduled), false)
+})
+
 test('long Markdown stage deliveries survive normalization and settlement', async t => {
   const harness = makeHarness([stage('a')])
   t.after(() => harness.scheduler.abortAll())
@@ -481,13 +555,14 @@ test('long Markdown stage deliveries survive normalization and settlement', asyn
   await microtasks()
   harness.resolve('forge:a', { stopReason: 'completed', output: [{ type: 'text', text: markdown }] })
   await microtasks()
-  // No structured report: the one-time follow-up also returns none.
-  harness.resolve('forge:a#1-report', { stopReason: 'completed', output: [] })
+  // The one-time follow-up confirms the delivery in a structured report.
+  const structured = { delivered: [markdown], checks: [], leftovers: [] }
+  harness.resolve('forge:a#1-report', { stopReason: 'completed', output: [], structured })
   await microtasks()
   assert.equal(harness.state().runs.a.delivered[0], markdown.trim())
 })
 
-test('startup exceptions retry without pretending that a child was created', async t => {
+test('a refused startup connection retries without pretending that a child was created', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const harness = makeHarness([stage('a')], { autoRetry: true })
   t.after(() => harness.scheduler.abortAll())
@@ -495,7 +570,7 @@ test('startup exceptions retry without pretending that a child was created', asy
   const base = harness.scheduler.deps.startActivation
   harness.scheduler.deps.startActivation = async request => {
     calls += 1
-    if (calls === 1) throw new Error('unexpected launch failure')
+    if (calls === 1) throw Object.assign(new Error('synthetic connection refusal'), { code: 'ECONNREFUSED' })
     return base(request)
   }
   harness.scheduler.launch(harness.agent, 'plan-1')
@@ -510,6 +585,8 @@ test('startup exceptions retry without pretending that a child was created', asy
   harness.resolve('forge:a#2-report', { stopReason: 'completed', output: [] })
   await microtasks()
   assert.deepEqual(harness.state().runs.a.actualRoute, { provider: 'observed', model: 'actual' })
+  assert.equal(harness.state().runs.a.status, 'completed')
+  assert.equal(harness.state().runs.a.retryHistory[0].reason, 'network')
 })
 
 test('explicit stop disposes in-flight work and does not auto retry its aborted result', async t => {
@@ -537,43 +614,42 @@ test('explicit stop disposes in-flight work and does not auto retry its aborted 
   assert.equal(harness.started.length, 1)
 })
 
-test('unexpected restart interruption schedules only the remaining retry budget', async t => {
+test('unexpected restart interruption waits for an explicit decision', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
   const harness = makeHarness([stage('a')], { autoRetry: true })
   t.after(() => harness.scheduler.abortAll())
-  harness.apply(RECORD.stageSettled, { planId: 'plan-1', stageId: 'a', status: 'interrupted', stopReason: 'interrupted', attempt: 2, autoRetries: 1, expectedRoute: { provider: 'p', model: 'm' }, delivered: [], checks: [], leftovers: [], at: Date.now() })
-  assert.equal(harness.scheduler.scheduleRecovery(harness.agent, 'plan-1', 'a'), true)
+  harness.apply(RECORD.stageSettled, { planId: 'plan-1', stageId: 'a', status: 'interrupted', stopReason: 'interrupted', reasonCode: 'restarted', attempt: 2, autoRetries: 1, expectedRoute: { provider: 'p', model: 'm' }, delivered: [], checks: [], leftovers: [], at: Date.now() })
+  assert.equal(harness.scheduler.scheduleRecovery(harness.agent, 'plan-1', 'a'), false)
+  t.mock.timers.tick(30000)
   await microtasks()
-  assert.equal(harness.state().runs.a.status, 'retry_wait')
-  t.mock.timers.tick(10000)
-  await microtasks()
-  assert.equal(harness.started.length, 1)
-  assert.deepEqual(harness.started[0].options, { provider: 'p', model: 'm' })
-  harness.resolve('forge:a', { stopReason: 'aborted', output: [] })
-  await microtasks()
+  assert.equal(harness.started.length, 0)
   assert.equal(harness.state().runs.a.status, 'interrupted')
-  assert.equal(harness.state().runs.a.autoRetries, 2)
+  assert.equal(harness.state().runs.a.reasonCode, 'restarted')
+  assert.equal(harness.state().runs.a.autoRetries, 1)
 })
 
-test('an automatic retry archives the failed original attempt before scheduling the next one', async t => {
+test('a structured report survives abnormal termination without rerunning the stage', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const harness = makeHarness([stage('a')], { autoRetry: true })
+  const harness = makeHarness([{ ...stage('a'), writeScope: undefined, readOnly: true }], { autoRetry: true })
   t.after(() => harness.scheduler.abortAll())
   const markdown = '# Failed attempt\n\n' + '- evidence retained\n'.repeat(100)
   harness.scheduler.launch(harness.agent, 'plan-1')
   await microtasks()
-  harness.resolve('forge:a', { stopReason: 'error', output: [], diagnostic: 'network interruption', structured: { delivered: [markdown], checks: [{ text: 'partial', passed: false }], leftovers: ['unfinished'] } })
+  harness.resolve('forge:a', { stopReason: 'error', output: [], diagnostic: 'ECONNRESET', forgeWorkStarted: true, structured: { delivered: [markdown], checks: [{ text: 'partial', passed: false }], leftovers: ['unfinished'] } })
   await microtasks()
   const events = harness.log.filter(event => [RECORD.stageSettled, RECORD.stageRetryScheduled].includes(event.type))
-  assert.deepEqual(events.map(event => event.type), [RECORD.stageSettled, RECORD.stageRetryScheduled])
+  assert.deepEqual(events.map(event => event.type), [RECORD.stageSettled])
   assert.equal(events[0].data.attempt, 1)
   assert.equal(events[0].data.status, 'failed')
+  assert.equal(events[0].data.reasonCode, 'report_received_after_error')
   assert.equal(events[0].data.childSessionId, 'child-1')
   assert.equal(events[0].data.delivered[0], markdown.trim())
   assert.deepEqual(events[0].data.checks, [{ text: 'partial', status: 'failed' }])
   assert.deepEqual(events[0].data.leftovers, ['unfinished'])
-  assert.equal(events[1].data.attempt, 2)
-  assert.equal(harness.nudges(), 0)
+  t.mock.timers.tick(30000)
+  await microtasks()
+  assert.equal(harness.started.length, 1)
+  assert.equal(harness.nudges(), 1)
 })
 
 test('stopping a model wait without a live run remains cancelled after reconstruction', async t => {
@@ -593,11 +669,11 @@ test('stopping a model wait without a live run remains cancelled after reconstru
 
 test('stopped retry wait is not restored by a fresh scheduler', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const harness = makeHarness([stage('a')], { autoRetry: true })
+  const harness = makeHarness([{ ...stage('a'), writeScope: undefined, readOnly: true }], { autoRetry: true })
   t.after(() => harness.scheduler.abortAll())
   harness.scheduler.launch(harness.agent, 'plan-1')
   await microtasks()
-  harness.resolve('forge:a', { stopReason: 'error', output: [] })
+  harness.resolve('forge:a', { stopReason: 'error', diagnostic: 'ECONNRESET', output: [], forgeWorkStarted: false })
   await microtasks()
   harness.scheduler.stop(harness.agent, 'plan-1')
   await microtasks()
@@ -617,7 +693,7 @@ test('session closure cancels waiting work but deliberate shutdown preserves its
   const preserved = makeHarness([stage('a')], { autoRetry: true })
   for (const harness of [cancelled, preserved]) {
     t.after(() => harness.scheduler.abortAll())
-    harness.apply(RECORD.stageRetryScheduled, { planId: 'plan-1', stageId: 'a', attempt: 2, autoRetries: 1, route: { provider: 'p', model: 'm' }, retryAt: Date.now() + 2000, at: Date.now() })
+    harness.apply(RECORD.stageRetryScheduled, { planId: 'plan-1', stageId: 'a', attempt: 2, autoRetries: 1, retryReason: 'network', route: { provider: 'p', model: 'm' }, retryAt: Date.now() + 2000, at: Date.now() })
   }
   cancelled.scheduler.abortSession(cancelled.session)
   preserved.scheduler.abortSession(preserved.session, { preserveWaits: true })
@@ -850,12 +926,12 @@ test('external wake during model preflight does not queue or start the same stag
 
 test('automatic retry cannot exceed total attempt budget already consumed manually', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const h = makeHarness([stage('a')], { autoRetry: true, maxRetries: 1 })
+  const h = makeHarness([{ ...stage('a'), writeScope: undefined, readOnly: true }], { autoRetry: true, maxRetries: 1 })
   h.settle('a', 'failed', { attempt: 1, autoRetries: 0 })
   h.scheduler.retry(h.agent, 'plan-1', 'a', null, 2)
   await microtasks()
   assert.equal(h.started.length, 1)
-  h.resolve('forge:a', { stopReason: 'error', output: [] })
+  h.resolve('forge:a', { stopReason: 'error', diagnostic: 'ECONNRESET', output: [], forgeWorkStarted: false })
   await microtasks()
   assert.equal(h.state().runs.a.status, 'failed')
   assert.equal(h.state().runs.a.attempt, 2)

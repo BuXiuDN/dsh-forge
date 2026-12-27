@@ -124,16 +124,34 @@ test('a retry still starting keeps the plan unsettled when a parallel stage fini
 })
 
 test('a start failure settles the last stage and still wakes the Lead once', async () => {
-  const h = makeHarness([stage('a')])
+  const h = makeHarness([stage('a')], { autoRetry: true })
   h.scheduler.deps.startActivation = async () => { throw new Error('spawn exploded') }
   h.scheduler.launch(h.agent, 'plan-1')
   await microtasks()
   assert.equal(h.state().runs.a.status, 'failed')
+  assert.equal(h.records(RECORD.stageRetryScheduled).length, 0)
   assert.equal(h.nudges(), 1)
   assert.equal(h.scheduler.hasRun(h.session), false)
 })
 
 /* ------------------------------------------------- awaitStage fallback */
+
+test('a rejected activation result is uncertain and releases the existing lease after disposal', async () => {
+  const h = makeHarness([stage('a')], { autoRetry: true })
+  h.scheduler.launch(h.agent, 'plan-1')
+  await microtasks()
+  let disposed = 0
+  h.started[0].activation.dispose = async () => { disposed += 1 }
+  h.resolve('forge:a', Promise.reject(new Error('ECONNRESET')))
+  await microtasks()
+  assert.equal(disposed, 1)
+  assert.equal(h.scheduler.heldLeases().length, 0)
+  assert.equal(h.state().runs.a.status, 'interrupted')
+  assert.equal(h.state().runs.a.reasonCode, 'result_unknown')
+  assert.equal(h.state().runs.a.childSessionId, 'child-1')
+  assert.equal(h.records(RECORD.stageRetryScheduled).length, 0)
+  assert.equal(h.nudges(), 1)
+})
 
 test('a throw while recording a stage result settles it failed and lets the run finish (fault injection)', async () => {
   const h = makeHarness([stage('a'), stage('b')])
@@ -366,19 +384,13 @@ test('held leases are listed with their holder and age and can be force-released
 
 /* -------------------------------------------------- restart recovery */
 
-test('recovering an interrupted attempt does not archive it a second time', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
-  const retried = makeHarness([stage('a')], { autoRetry: true })
-  retried.apply(RECORD.stageSettled, { planId: 'plan-1', stageId: 'a', status: 'interrupted', stopReason: 'interrupted', attempt: 1, autoRetries: 0, delivered: [], checks: [], leftovers: [], at: 1 })
-  assert.equal(retried.scheduler.scheduleRecovery(retried.agent, 'plan-1', 'a'), true)
-  assert.equal(retried.records(RECORD.stageSettled).length, 1)
-  assert.equal(retried.records(RECORD.stageRetryScheduled).length, 1)
-
-  const exhausted = makeHarness([stage('a')], { autoRetry: false })
-  exhausted.apply(RECORD.stageSettled, { planId: 'plan-1', stageId: 'a', status: 'interrupted', stopReason: 'interrupted', attempt: 1, autoRetries: 0, delivered: [], checks: [], leftovers: [], at: 1 })
-  assert.equal(exhausted.scheduler.scheduleRecovery(exhausted.agent, 'plan-1', 'a'), false)
-  assert.equal(exhausted.records(RECORD.stageSettled).length, 1, 'no retry left: the existing record stands alone')
-  assert.equal(exhausted.nudges(), 1, 'the all-settled check still runs')
+test('reconciling an interrupted attempt keeps its original record and wakes the Lead', () => {
+  const h = makeHarness([stage('a')], { autoRetry: true })
+  h.apply(RECORD.stageSettled, { planId: 'plan-1', stageId: 'a', status: 'interrupted', stopReason: 'interrupted', attempt: 1, autoRetries: 0, delivered: [], checks: [], leftovers: [], at: 1 })
+  assert.equal(h.scheduler.scheduleRecovery(h.agent, 'plan-1', 'a'), false)
+  assert.equal(h.records(RECORD.stageSettled).length, 1)
+  assert.equal(h.records(RECORD.stageRetryScheduled).length, 0)
+  assert.equal(h.nudges(), 1)
 })
 
 test('a pending stage left by an interrupted manual retry starts as the next attempt on its retried route', async () => {
@@ -473,7 +485,7 @@ test('a user stop records the structured user_stopped reason', async t => {
   assert.equal(h.records(RECORD.stageSettled).at(-1).data.reasonCode, 'user_stopped')
 })
 
-test('a throw while settling the report follow-up settles the stage failed (fault injection)', async () => {
+test('a throw while settling the report follow-up preserves the completed work (fault injection)', async () => {
   const h = makeHarness([stage('a'), stage('b')])
   const finishAttempt = h.scheduler.finishAttempt.bind(h.scheduler)
   h.scheduler.finishAttempt = (agent, run, item, details, options) => {
@@ -488,9 +500,10 @@ test('a throw while settling the report follow-up settles the stage failed (faul
   assert.ok(h.started.some(item => item.rawLabel.endsWith('-report')))
   h.resolve(h.started.find(item => item.rawLabel.endsWith('-report')).rawLabel, { stopReason: 'completed', output: [], structured: { delivered: ['x'], checks: [], leftovers: [] } })
   await microtasks()
-  assert.equal(h.state().runs.a.status, 'failed')
+  assert.equal(h.state().runs.a.status, 'completed')
+  assert.deepEqual(h.state().runs.a.delivered, ['x'])
   assert.match(h.state().runs.a.diagnostic, /disk full/)
-  assert.ok(h.warnings.some(args => /stage result handling failed/.test(args[0])))
+  assert.ok(h.warnings.some(args => /failed to settle report follow-up/.test(args[0])))
   h.completed('forge:b')
   await microtasks()
   assert.equal(h.scheduler.hasRun(h.session), false, 'the drain loop woke up and finished')

@@ -5,7 +5,7 @@ import { forgeProjectionDefinition, emptyState, pluginRecordOf, historyEntryOf, 
 // The DSH peers live in the profile; point them at the read-only asar copies
 // so the registry-contract test below runs under plain `node --test`.
 register('./resolve-hooks.mjs', import.meta.url)
-import { RECORD } from '../lib/events.js'
+import { MAX_RETRY_HISTORY, RECORD } from '../lib/events.js'
 
 let seq = 0
 const record = (type, data) => ({ type, data, seq: ++seq, time: seq, ignorable: true })
@@ -190,8 +190,33 @@ test('the plan and summary views name the turn their tool call ran in', () => {
 // state is reused as-is and old sessions lose `plan.turn` (and with it every
 // tail card).
 
-test('stateVersion is 5 so checkpoints without plan memory are refolded', () => {
-  assert.equal(forgeProjectionDefinition.stateVersion, 5)
+test('stateVersion is 8 so checkpoints without consistent leftover metadata are refolded', () => {
+  assert.equal(forgeProjectionDefinition.stateVersion, 8)
+})
+
+test('retry history keeps a bounded replayable trail across checkpoints and later success', () => {
+  const identifiers = { planId: 'plan-1', stageId: 'impl' }
+  const events = [planProposed]
+  for (let attempt = 1; attempt <= MAX_RETRY_HISTORY + 1; attempt += 1) {
+    events.push(record(RECORD.stageSettled, { ...identifiers, attempt, status: 'failed', stopReason: 'error', diagnostic: 'synthetic connection reset', at: attempt * 3 }))
+    events.push(attempt === 3
+      ? record(RECORD.stageRetryScheduled, { ...identifiers, attempt: attempt + 1, autoRetries: 1, retryReason: 'network', retryAt: 12, at: attempt * 3 + 1 })
+      : record(RECORD.stageAction, { ...identifiers, action: 'retry', feedback: 'synthetic feedback', at: attempt * 3 + 1 }))
+    events.push(record(RECORD.stageStarted, { ...identifiers, attempt: attempt + 1, at: attempt * 3 + 2 }))
+  }
+  events.push(record(RECORD.stageSettled, { ...identifiers, attempt: MAX_RETRY_HISTORY + 2, status: 'completed', at: 30 }))
+  const state = fold(events)
+  const restored = forgeProjectionDefinition.stateSchema.parse(JSON.parse(JSON.stringify(state)))
+  const view = forgeProjectionDefinition.wire.view(restored)
+  const history = view.runs.impl.retryHistory
+  assert.deepEqual(history, state.runs.impl.retryHistory)
+  assert.deepEqual(history, fold(events).runs.impl.retryHistory)
+  assert.equal(history.length, MAX_RETRY_HISTORY)
+  assert.equal(history[0].fromAttempt, 2)
+  assert.deepEqual(history[1], { fromAttempt: 3, toAttempt: 4, trigger: 'automatic', reason: 'network', reasonCode: 'error', failureCode: 'network', at: 10 })
+  assert.equal(history.at(-1).reason, 'user_requested')
+  assert.equal(view.runs.impl.status, 'completed')
+  assert.doesNotMatch(JSON.stringify(history), /synthetic/)
 })
 
 test('unit checkpoint adapter rejects ver=1 using plugin version and schema contracts', async () => {
@@ -390,6 +415,26 @@ test('legacy empty leftovers and synthetic advisory are normalized on replay and
   assert.equal(restored.summary.checks.total, legacy.data.checks.total)
 })
 
+test('legacy leftover overflow remains counted with matching origins in replayed and archived summaries', () => {
+  const legacy = summaryRecord('sum-overflow')
+  const rows = Array.from({ length: 32 }, (_, index) => ({
+    code: 'stage_report', stageId: 'impl', text: `remaining ${index + 1}`,
+  }))
+  legacy.data.leftovers = rows.slice(0, 30).map(item => item.text)
+  legacy.data.leftoverReasons = rows
+  legacy.data.stats = { delivered: 1, completed: 1, totalStages: 2, leftovers: 32 }
+  const state = fold([planProposed, legacy, record(RECORD.summaryDecision, { planId: 'plan-1', decision: 'accepted', at: 6 })])
+  const restored = forgeProjectionDefinition.stateSchema.parse(JSON.parse(JSON.stringify(state)))
+  const view = forgeProjectionDefinition.wire.view(restored)
+  for (const summary of [state.summary, view.summary, view.history[0].summary]) {
+    assert.equal(summary.stats.leftovers, 32)
+    assert.equal(summary.leftoversOmitted, 2)
+    assert.deepEqual(summary.leftoverReasons, rows.slice(0, 30))
+    assert.deepEqual(summary.leftovers, summary.leftoverReasons.map(item => item.text))
+  }
+  assert.equal(legacy.data.leftoverReasons.length, 32)
+})
+
 
 test('write-scope queue notices do not consume execution attempts and clear on stage start or settlement', () => {
   let state = fold([planProposed, record(RECORD.stageQueued, { planId: 'plan-1', stageId: 'impl', reason: 'write_scope_conflict', blockedBy: [{ planId: 'other', stageId: 'write' }], at: 2 })])
@@ -423,6 +468,31 @@ test('an accepted manual retry folds the stage back to pending at once, keeping 
   assert.deepEqual(run.delivered, [])
   // Records of another plan are ignored.
   assert.equal(forgeProjectionDefinition.apply(state, record(RECORD.stageAction, { planId: 'other', stageId: 'impl', action: 'stop', at: 5 })), state)
+})
+
+test('a manual stage retry freezes its undecided summary once with the original run', () => {
+  const ids = { planId: 'plan-1', stageId: 'impl' }
+  const oldSummary = hostSummary('host:plan-1:2:0')
+  const retry = record(RECORD.stageAction, { ...ids, action: 'retry', at: 6 })
+  const state = fold([
+    planProposed, planConfirmed, failedImpl, oldSummary, retry, retry,
+    record(RECORD.nudgeRound, { planId: ids.planId, round: 1, at: 7 }),
+    record(RECORD.stageStarted, { ...ids, attempt: 2, at: 8 }),
+    record(RECORD.stageSettled, { ...ids, attempt: 2, status: 'completed', delivered: ['fixed'], at: 9 }),
+    hostSummary('host:plan-1:2:1'),
+  ])
+  assert.equal(state.summary.callId, 'host:plan-1:2:1')
+  assert.equal(state.runs.impl.status, 'completed')
+  assert.equal(state.history.filter(item => item.kind === 'summary').length, 1)
+  const restored = forgeStateRoundTrip(state)
+  const view = forgeProjectionDefinition.wire.view(restored)
+  assert.equal(view.history[0].compact, true)
+  assert.equal(view.history[0].summary.callId, oldSummary.data.callId)
+  const full = historyEntryOf(restored, ids.planId, oldSummary.data.callId)
+  assert.equal(full.decided, null)
+  assert.equal(full.runs.impl.status, 'failed')
+  assert.equal(full.runs.impl.attempt, 1)
+  assert.deepEqual(full.runs.impl.delivered, ['partial'])
 })
 
 test('a stop marks the plan stopped until a retry, a skip or a new confirmation', () => {

@@ -10,7 +10,7 @@ const modelGuard = await import('../lib/host/model-guard.js')
 const root = path.resolve(import.meta.dirname, '..')
 const { ForgeModeService } = service
 
-// The method surface ForgeModeService had as one class before the lib/host split.
+// The methods each lib/host module installs on ForgeModeService.
 const METHODS = {
   'state.js': ['state', 'hostText', 'safeState', 'historyEntry', 'loggedActive', 'active', 'isRoot', 'isLive', 'append', 'noticeSummary', 'steer', 'sessionTitles', 'repairSessionTitle', 'observeUserMessageForTitle'],
   'artifact-export.js': ['observeSessionEvent', 'exportArtifacts', 'exportCurrentPlan', 'recordArtifactResult'],
@@ -22,11 +22,11 @@ const METHODS = {
   'decisions.js': ['saveTemplate', 'decide', 'summaryDecision', 'stageAction', 'writeLeases', 'releaseLease'],
   'models.js': ['currentRoute', 'preflightOne', 'preflight', 'models', 'modelInfo'],
   'remote.js': ['clientOnline', 'clientCount', 'config', 'updateConfig', 'resumeAfterGateOff', 'hello', 'waitingForClient', 'transport', 'health', 'noteTransport', 'registerTypert'],
-  'nudge.js': ['resetNudge', 'clearNudgeRetry', 'scheduleNudgeRetry', 'nudgeEligible', 'writeHostSummary', 'settledCopy', 'nudgeSummary', 'resumeNudge', 'wakeSummary'],
+  'nudge.js': ['scheduleStageNotices', 'sendStageNotices', 'resetNudge', 'clearNudgeRetry', 'scheduleNudgeRetry', 'nudgeEligible', 'writeHostSummary', 'settledCopy', 'nudgeSummary', 'resumeNudge', 'wakeSummary'],
   'http-router.js': ['registerHttp', 'agentFor', 'handleHttp', 'readBody', 'sendJson'],
 }
 
-test('ForgeModeService keeps the same method surface after the lib/host split', () => {
+test('ForgeModeService installs every method from the Host modules', () => {
   const own = Object.getOwnPropertyNames(ForgeModeService.prototype).filter(name => name !== 'constructor').sort()
   assert.deepEqual(own, ['shutdown', ...Object.values(METHODS).flat()].sort())
   for (const name of own) {

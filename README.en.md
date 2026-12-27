@@ -7,7 +7,7 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 [简体中文](README.md) · **English** · Download v0.2.2: [GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.2) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.2)
 
-Forge lets you review a plan before any stage starts. Choose the stages to run, edit their instructions and acceptance criteria, and assign a model to each one. Follow progress in the same conversation, inspect individual subagent sessions, then accept the result or ask for more work.
+Forge lets you review a plan before any stage starts. Choose the stages to run, edit their instructions and acceptance criteria, and assign a model to each one. Follow progress, handle stage issues, and review delivery in the root conversation. Open individual subagent sessions when you need more detail.
 
 This is an independent third-party plugin, not an official DeepSeek component. **On DSH Desktop `0.3.0-rc.2`, upgrade to Forge `0.2.2`**. Forge `0.2.2` accepts DSH `0.3.0-rc.1` through the `0.3.x` line and keeps support for older `0.2.2-rc.5` and later hosts. It was tested for loading and session writes against host modules from `0.2.2-rc.5`, `0.3.0-rc.1` and `0.3.0-rc.2`, and manually tested on Windows with DSH Desktop `0.3.0-rc.2`. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**.
 
@@ -33,8 +33,8 @@ Verify the package name `@kfz/dsh-forge-mode` and follow the prompts to install,
    ```
 
 2. Review dependencies, write scopes and acceptance criteria. Edit instructions or change models as needed. Request a new plan to add or remove stages or change dependencies. Start only after preflight succeeds.
-3. Open the progress card to inspect checks and subagent conversations. Independent stages can run in parallel; overlapping write scopes are queued. If a model differs from your selection, accept the actual model or retry with the original route.
-4. In the summary, accept the result, request additional checks or select stages for rework. Accepting ends the round, **not** Forge mode. Send `/forge off` when done.
+3. Follow progress in the root conversation. Forge alerts you when a stage is waiting for a model choice, fails or is interrupted, reports failed checks, or finishes without a report. Use the progress card to act on an issue or open the subagent conversation. Expand a stage for its recent retry count and reasons, even after it finishes. A different model requires your confirmation.
+4. Once the selected stages finish, the root conversation shows stage completion, acceptance results, deliveries, and remaining issues based on the stage reports. Each completed stage with a delivery note counts once, and deliveries without a structured report are marked unverified. The acceptance count covers the selected stage criteria and highlights additional failed checks separately. The Lead receives reported workspace paths and check evidence and can independently review them with its existing permissions. Retest verifies specified checks. Stage rework uses the confirmed criteria, write scopes, and original task constraints. To change those, choose **Replan** and confirm the new plan. Forge stays enabled after acceptance. Send `/forge off` when done.
 
 | Command | Action |
 |---|---|
@@ -48,7 +48,7 @@ Verify the package name `@kfz/dsh-forge-mode` and follow the prompts to install,
 ## Settings and limits
 
 - Subagents share the workspace. Write scopes help scheduling; they are **not a permissions sandbox**. DSH approvals still apply. Review the actual changes and test results independently.
-- A failed check or missing report does not automatically mean execution failed. By default, downstream work continues. Enable the failed-check gate in Forge settings to pause for a decision. Execution errors may be retried separately.
+- A failed check or missing report flags the stage for review. By default, downstream work continues. Enable the failed-check gate in Forge settings to pause for a decision. Forge uses the automatic retry budget for connection failures or timeouts it can safely retry. If the outcome is uncertain, review the workspace for existing changes before retrying.
 - If cards are unavailable, use `/forge status` and `/forge doctor`. A host that supports text prompts may offer fallback decisions, but not per-stage model selection in those prompts.
 - Task files are off by default. If enabled, they go under `docs/forge-runs/<planId>/` in the task project. Review them before committing. Forge does not provide independent Windows notifications, cross-session progress or per-stage usage totals.
 

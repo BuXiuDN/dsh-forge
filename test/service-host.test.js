@@ -434,7 +434,7 @@ test('end to end through tools and HTTP: propose, confirm, run guarded children,
   const notice = agent.steered.at(-1)
   assert.equal(notice.source.kind, 'forge-mode')
   assert.equal(notice.source.form, 'notice')
-  assert.equal(notice.source.summary, 'Forge: 2 stage(s) finished; writing the summary')
+  assert.equal(notice.source.summary, 'Forge: 2/2 stages completed · 2/2 acceptance points passed')
   assert.match(notice.content[0].text, /Stage results:/)
   assert.match(notice.content[0].text, /\(2\/2 acceptance points passed\)/)
   assert.match(notice.content[0].text, /Acceptance: 1\/1 passed/)
@@ -450,6 +450,33 @@ test('end to end through tools and HTTP: propose, confirm, run guarded children,
   assert.equal(accepted.body.value.status, 'accepted')
   assert.equal(state().plan.closed, true)
   assert.equal(state().active, true, 'acceptance keeps Forge on for the next request')
+})
+
+test('a terminal failure and its blocked dependent appear once in the Lead summary', async () => {
+  const services = { llm: llmStub(), connection: allowAll }
+  const { host, service, agent, state } = await boot({ services })
+  services.subagents = {
+    async startActivation(spec) {
+      return {
+        childId: spec.childId,
+        result: Promise.resolve({ stopReason: 'refusal', output: [{ type: 'text', text: 'synthetic child-only final text' }] }),
+        dispose: async () => undefined,
+      }
+    },
+  }
+  agent.model = { current: () => routeA }
+  service.command(agent, '', [])
+  service.hello('en')
+  const { planId } = await host.tool('forge_propose_stages').tool.execute(proposal(), { agent, callId: 'call-1' })
+  const stages = ['build', 'verify'].map(id => ({ id, selected: true, route: null }))
+  await service.decide(agent, planId, { kind: 'start', stages })
+  await waitFor(() => state().summary !== null, 'the failed round summary')
+  assert.equal(agent.steered.length, 2, 'the start and final summary cover the terminal round')
+  const notice = agent.steered.at(-1)
+  assert.equal(notice.source.summary, 'Forge: 0/2 stages completed · 0/2 acceptance points passed')
+  assert.match(notice.content[0].text, /Build \(failed\)[\s\S]*Verify \(blocked\)/)
+  assert.doesNotMatch(notice.content[0].text, /synthetic child-only final text/)
+  assert.deepEqual(state().summary.delivered.map(item => item.status), ['failed', 'blocked'])
 })
 
 test('the plan goal replaces a legacy Forge-marked session title', async () => {
@@ -521,7 +548,13 @@ test('continue with the gate on resumes dependents and ends the round exactly on
   await waitFor(() => state().runs.build?.attention === 'failed_checks', 'build to need attention')
   assert.equal(state().runs.verify, undefined, 'the gate holds the dependent before it starts')
   assert.equal(state().summary, null, 'no summary while the gate holds the round')
+  assert.match(agent.steered.at(-1).source.summary, /Build.*reported failed checks/)
+  const failure = agent.session.log.find(event => event.type === RECORD.stageSettled && event.data.stageId === 'build')
+  host.emit('session/event', agent.session, failure)
+  host.emit('session/event', agent.session, failure)
   const wakes = agent.steered.length
+  await tick()
+  assert.equal(agent.steered.length, wakes, 're-observing the same attempt does not wake the Lead again')
   assert.deepEqual(await service.stageAction(agent, planId, 'build', 'continue'), { status: 'accepted', kind: 'continue' })
   await waitFor(() => state().summary?.source === 'host', 'the Host summary after continue')
   assert.equal(state().runs.verify.status, 'completed')
@@ -568,16 +601,20 @@ test('a child whose first step uses another model is rejected by the pre-step gu
   assert.equal(subagents.modelCalls, 0, 'the mismatched step never reached the model')
   assert.deepEqual(state().runs.build.actualRoute, routeB)
   assert.equal(service.modelGuards.size, 0)
+  assert.match(agent.steered.at(-1).source.summary, /Build.*waiting for a model choice/)
 })
 
-test('subagent start failures are recorded as failed attempts and retried automatically (fault injection)', async () => {
+test('a refused subagent connection is recorded and recovered automatically (fault injection)', async () => {
   const services = { llm: llmStub(), connection: allowAll }
   const { host, service, agent, state } = await boot({ services })
   let failures = 1
   const subagents = subagentsStub(host)
   const start = subagents.startActivation
   subagents.startActivation = async spec => {
-    if (failures-- > 0) { subagents.calls.push(spec); throw new Error('spawn exploded') }
+    if (failures-- > 0) {
+      subagents.calls.push(spec)
+      throw Object.assign(new Error('synthetic connection refusal'), { code: 'ECONNREFUSED' })
+    }
     return start(spec)
   }
   services.subagents = subagents
@@ -589,9 +626,36 @@ test('subagent start failures are recorded as failed attempts and retried automa
   await waitFor(() => state().runs.build?.status === 'completed', 'the automatic retry')
   assert.equal(state().runs.build.attempt, 2)
   assert.equal(state().runs.build.autoRetries, 1)
+  assert.equal(state().runs.build.retryHistory[0].reason, 'network')
   assert.equal(service.modelGuards.size, 0, 'a failed start drops its guard')
+  assert.ok(agent.steered.every(message => !message.source.summary?.includes('Build» failed')), 'the automatic retry does not request a user decision')
   const failed = agent.session.log.find(event => event.type === RECORD.stageSettled && event.data.status === 'failed')
-  assert.match(failed.data.diagnostic, /spawn exploded/)
+  assert.match(failed.data.diagnostic, /synthetic connection refusal/)
+})
+
+test('a start rejection after the first child step retains the child and waits instead of retrying', async () => {
+  const services = { llm: llmStub(), connection: allowAll }
+  const { host, service, agent, state } = await boot({ services })
+  const subagents = subagentsStub(host)
+  const start = subagents.startActivation
+  subagents.startActivation = async spec => {
+    const activation = await start(spec)
+    await activation.result
+    throw Object.assign(new Error('synthetic connection refusal'), { code: 'ECONNREFUSED' })
+  }
+  services.subagents = subagents
+  agent.model = { current: () => routeA }
+  service.command(agent, '', [])
+  const { planId } = await host.tool('forge_propose_stages').tool.execute(proposal(), { agent, callId: 'call-1' })
+  await service.decide(agent, planId, { kind: 'start', stages: [{ id: 'build', selected: true, route: null }, { id: 'verify', selected: false, route: null }] })
+  await waitFor(() => state().runs.build?.status === 'interrupted', 'the unconfirmed child outcome')
+  assert.equal(state().runs.build.reasonCode, 'result_unknown')
+  assert.equal(state().runs.build.childSessionId, subagents.calls[0].childId)
+  assert.equal(subagents.calls.length, 1)
+  assert.equal(subagents.modelCalls, 1)
+  assert.equal(service.modelGuards.size, 0)
+  assert.equal(service.scheduler.heldLeases().length, 0)
+  assert.equal(agent.session.log.some(event => event.type === RECORD.stageRetryScheduled), false)
 })
 
 function restoredSession(id, home, { runningStage = 'build', closed = false, active = true } = {}) {
@@ -607,43 +671,32 @@ function restoredSession(id, home, { runningStage = 'build', closed = false, act
   return session
 }
 
-test('after a restart init marks the orphaned running stage interrupted and recovers it once', async () => {
+test('after a restart init marks orphaned work interrupted and an explicit retry can finish it', async () => {
   const home = tempHome()
   const agent = createAgent('s1', { session: restoredSession('s1', home), agentOptions: { locale: 'en' } })
   const services = { llm: llmStub(), connection: allowAll }
-  const subagentsHolder = {}
-  // The recovered build child stays running until the test releases it.
-  let release
-  const gate = new Promise(resolve => { release = resolve })
-  services.subagents = {
-    async startActivation(spec) {
-      const activation = await subagentsHolder.stub.startActivation(spec)
-      if (!spec.label.startsWith('forge:build#')) return activation
-      return { ...activation, result: gate.then(() => activation.result) }
-    },
-  }
   const { host, service, state } = await boot({ services, agents: [agent] })
-  subagentsHolder.stub = subagentsStub(host)
+  const subagents = subagentsStub(host)
+  services.subagents = subagents
   const interruptedRecords = () => agent.session.log.filter(event => event.type === RECORD.stageSettled && event.data.stopReason === 'interrupted')
   const interrupted = interruptedRecords()
-  // Init writes exactly one record for attempt 1: reconcileInterrupted closes the stale
-  // running record and scheduleRecovery schedules the retry without archiving the same
-  // attempt again. Pinning the exact count makes any further interruption fail this test.
   assert.equal(interrupted.length, 1)
   assert.ok(interrupted.every(event => event.data.attempt === 1), 'only the orphaned attempt is interrupted')
   assert.match(interrupted[0].data.diagnostic, /restarted/)
   assert.equal(interrupted[0].data.childSessionId, 'old-child')
-  assert.ok(agent.session.log.some(event => event.type === RECORD.stageRetryScheduled), 'the interruption becomes a retry, not a failure')
-  await waitFor(() => state().runs.build?.status === 'running' && state().runs.build.attempt === 2, 'the recovery attempt to start')
-  // While the in-process recovery attempt runs, another reconciliation (direct or via pre-step) must not interrupt it.
+  assert.equal(state().runs.build.reasonCode, 'restarted')
+  assert.equal(agent.session.log.some(event => event.type === RECORD.stageRetryScheduled), false)
   service.reconcileInterrupted(agent)
   await host.preStep({ agent, signal: new AbortController().signal })
   assert.equal(interruptedRecords().length, 1, 'reconciliation is one-shot per restored session')
-  assert.equal(state().runs.build.status, 'running')
-  assert.equal(state().runs.build.attempt, 2)
-  release()
+  assert.equal(state().runs.build.status, 'interrupted')
+  assert.equal(subagents.calls.length, 0)
+  assert.deepEqual(await service.stageAction(agent, state().plan.planId, 'build', 'retry'), { status: 'accepted', kind: 'retry' })
   await waitFor(() => state().runs.verify?.status === 'completed', 'the recovered plan to finish')
   assert.equal(state().runs.build.attempt, 2, 'the recovery is a new attempt')
+  assert.deepEqual(state().runs.build.retryHistory.map(({ trigger, reason, reasonCode }) => ({ trigger, reason, reasonCode })), [
+    { trigger: 'manual', reason: 'user_requested', reasonCode: 'restarted' },
+  ])
   assert.equal(interruptedRecords().length, 1)
 })
 
