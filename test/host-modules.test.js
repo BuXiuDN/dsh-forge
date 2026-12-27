@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { register } from 'node:module'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import manifest from '../package.json' with { type: 'json' }
 register('./resolve-hooks.mjs', import.meta.url)
 const service = await import('../lib/service.js')
 const { installMethods } = await import('../lib/host/shared.js')
@@ -53,6 +54,7 @@ test('each lib/host module owns exactly the methods installed from it', async ()
 test('service.js still re-exports sameModelRoute and index.js exposes the same class', async () => {
   assert.equal(service.sameModelRoute, modelGuard.sameModelRoute)
   const index = await import('../lib/index.js')
+  assert.equal(index.name, manifest.name)
   assert.equal(index.ForgeModeService, ForgeModeService)
   assert.equal(index.default, ForgeModeService)
 })

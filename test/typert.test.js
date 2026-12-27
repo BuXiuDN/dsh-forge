@@ -53,7 +53,7 @@ test('every typert descriptor is a valid direct invocation', () => {
     'forgeMode/wakeSummary',
     'forgeMode/writeLeases',
   ])
-  assert.equal(forgeContribution.package, '@kfz/dsh-forge-mode')
+  assert.equal(forgeContribution.package, '@buxiudn/dsh-forge')
   assert.equal(forgeContribution.descriptors.length, forgeDescriptors.length)
 })
 

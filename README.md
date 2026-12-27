@@ -5,9 +5,9 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
 
-**简体中文** · [English](README.en.md) · 下载 v0.2.2：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.2) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.2)
+**简体中文** · [English](README.en.md) · 下载 v0.2.3：[GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.3) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.3)
 
-Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。**使用 DSH Desktop `0.3.0-rc.2` 时，请升级到 Forge `0.2.2`**。`0.2.2` 的兼容范围覆盖从 `0.3.0-rc.1` 开始的整个 `0.3.x` 系列，并保留对 `0.2.2-rc.5` 起旧版的支持。已在 `0.2.2-rc.5`、`0.3.0-rc.1` 和 `0.3.0-rc.2` 的宿主模块上验证加载与会话写入，并在 Windows 上的 DSH Desktop `0.3.0-rc.2` 手动测试正常。完整任务流程曾在 Forge `0.2.0` 与 DSH Desktop `0.2.2-rc.5` 上验证。
+Forge 是独立开发的第三方插件。`0.2.3` 支持 DSH `>=0.2.2-rc.5 <0.3.0-0` 和 `>=0.3.0-rc.1 <0.4.0-0`。Forge `0.2.2` 曾在 Windows 版 DSH Desktop `0.3.0-rc.2` 上手动测试，Forge `0.2.0` 的完整任务流程曾在 Windows 版 DSH Desktop `0.2.2-rc.5` 上验证。
 
 ## 适合什么任务？
 
@@ -23,10 +23,10 @@ Forge 是独立开发的第三方插件，不是 DeepSeek 官方组件。**使�
 |---|---|
 | GitHub 仓库 | `git+https://github.com/BuXiuDN/dsh-forge.git`（跟随主线，保留 `git+`） |
 | CNB 仓库 | `git+https://cnb.cool/BuXiuDN/dsh-forge.git`（跟随主线，保留 `git+`） |
-| 已下载的安装包 | 从 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.2) 或 [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.2) 下载 `kfz-dsh-forge-mode-0.2.2.tgz`，填写文件的绝对路径，不要选 Source code（维护者可用 `npm run pack` 从源码生成） |
+| 已下载的安装包 | 从 [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.3) 或 [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.3) 下载 `buxiudn-dsh-forge-0.2.3.tgz`，填写文件的绝对路径（维护者可用 `npm run pack` 从源码生成） |
 | 本地源码 | 插件源码目录的绝对路径，建议与任务工作区分开 |
 
-核对包名 `@kfz/dsh-forge-mode`，按桌面提示安装、启用或重启。使用桌面插件管理器时，不需要自行运行 `pnpm` 或修改 DSH 安装目录。升级前先结束运行中的 Forge 任务，再通过插件页卸载旧包、安装新包。
+核对包名 `@buxiudn/dsh-forge`，按桌面提示安装、启用或重启。`0.2.3` 使用新的插件包名。已安装 Forge `0.2.2` 或更早版本时，先结束运行中的 Forge 任务，再通过插件页卸载旧版后安装新版。用仓库链接或本地源码安装的旧版同样先卸载。
 
 ## 第一次使用
 

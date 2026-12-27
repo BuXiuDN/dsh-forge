@@ -5,11 +5,11 @@ DSH Forge 是为 DeepSeek Harness 独立开发的插件，支持编辑阶段计�
 
 项目地址 / Project links: [GitHub](https://github.com/BuXiuDN/dsh-forge) · [CNB](https://cnb.cool/BuXiuDN/dsh-forge)
 
-[简体中文](README.md) · **English** · Download v0.2.2: [GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.2) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.2)
+[简体中文](README.md) · **English** · Download v0.2.3: [GitHub](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.3) / [CNB](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.3)
 
 Forge lets you review a plan before any stage starts. Choose the stages to run, edit their instructions and acceptance criteria, and assign a model to each one. Follow progress, handle stage issues, and review delivery in the root conversation. Open individual subagent sessions when you need more detail.
 
-This is an independent third-party plugin, not an official DeepSeek component. **On DSH Desktop `0.3.0-rc.2`, upgrade to Forge `0.2.2`**. Forge `0.2.2` accepts DSH `0.3.0-rc.1` through the `0.3.x` line and keeps support for older `0.2.2-rc.5` and later hosts. It was tested for loading and session writes against host modules from `0.2.2-rc.5`, `0.3.0-rc.1` and `0.3.0-rc.2`, and manually tested on Windows with DSH Desktop `0.3.0-rc.2`. The main workflow of **Forge 0.2.0** was tested on **DSH Desktop 0.2.2-rc.5 for Windows**.
+Forge is an independent third-party plugin. Version `0.2.3` supports DSH `>=0.2.2-rc.5 <0.3.0-0` and `>=0.3.0-rc.1 <0.4.0-0`. Forge `0.2.2` was manually tested on DSH Desktop `0.3.0-rc.2` for Windows. The full Forge `0.2.0` workflow was tested on DSH Desktop `0.2.2-rc.5` for Windows.
 
 ## Install
 
@@ -17,12 +17,12 @@ In DSH Desktop, open **Plugins → Add plugin**. Choose one source:
 
 | Source | What to enter |
 |---|---|
-| Release package | Download `kfz-dsh-forge-mode-0.2.2.tgz` from [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.2) or [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.2) and enter its absolute path. Do not use the automatically generated source archives. |
+| Release package | Download `buxiudn-dsh-forge-0.2.3.tgz` from [GitHub Releases](https://github.com/BuXiuDN/dsh-forge/releases/tag/v0.2.3) or [CNB Releases](https://cnb.cool/BuXiuDN/dsh-forge/-/releases/tag/v0.2.3) and enter its absolute path. |
 | GitHub main branch | `git+https://github.com/BuXiuDN/dsh-forge.git` — keep the `git+` prefix. |
 | CNB main branch | `git+https://cnb.cool/BuXiuDN/dsh-forge.git` — keep the `git+` prefix. |
 | Local checkout | The absolute path to the source directory, preferably separate from your task workspace. |
 
-Verify the package name `@kfz/dsh-forge-mode` and follow the prompts to install, enable or restart. To upgrade, finish active Forge tasks before removing the old version and installing the new one in the plugin manager.
+Verify the package name `@buxiudn/dsh-forge` and follow the prompts to install, enable or restart. Version `0.2.3` uses a new package name. If you have Forge `0.2.2` or earlier, finish active Forge tasks, then remove the old version in the plugin manager before installing the new one. This also applies to older versions installed from a repository link or local checkout.
 
 ## Try a read-only task
 

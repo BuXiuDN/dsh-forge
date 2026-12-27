@@ -1,10 +1,14 @@
 {
-  "name": "@kfz/dsh-forge-mode",
-  "version": "0.2.2",
+  "name": "@buxiudn/dsh-forge",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
-  "description": "DSH Forge 模式：/forge 命令 + 阶段计划确认卡（勾选阶段、每阶段选模型）+ 子代理分阶段执行 + 任务小结",
+  "description": "BuXiuDN/dsh-forge：DSH Forge 模式：/forge 命令 + 阶段计划确认卡（勾选阶段、每阶段选模型）+ 子代理分阶段执行 + 任务小结",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BuXiuDN/dsh-forge.git"
+  },
   "engines": {
     "node": ">=22",
     "dsh": ">=0.2.2-rc.5 <0.3.0-0 || >=0.3.0-rc.1 <0.4.0-0"

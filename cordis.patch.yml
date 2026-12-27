@@ -1,9 +1,9 @@
-# @kfz/dsh-forge-mode bundle patch.
+# @buxiudn/dsh-forge bundle patch.
 # One Host row; the Client half is discovered through package.json `dsh.client`
-# (same shape as the running @kfz/dsh-desktop-notify bundle).
+# and shares the same package identity.
 - insert:
     - id: forge-mode
-      name: '@kfz/dsh-forge-mode'
+      name: '@buxiudn/dsh-forge'
       config:
         provider: spawn
         maxParallel: 4

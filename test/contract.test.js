@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { ROUTE_TABLE, forgeDescriptors } from '../lib/typert-spec.js'
+import { readFile } from 'node:fs/promises'
+import manifest from '../package.json' with { type: 'json' }
+import { PACKAGE, ROUTE_TABLE, VERSION, forgeDescriptors } from '../lib/typert-spec.js'
 
 // Cross-side contract: the Host route table, the generated typert descriptors
 // and the Client's hand-written mirror must agree exactly. This is the guard
@@ -24,6 +26,18 @@ await import('../lib/client.js')
 const client = loaded[0].factory(stubModule)
 const clientRoutes = client.__remote.routes
 
+test('the DSH bundle and Client loader use the package manifest identity', async () => {
+  assert.equal(manifest.name, '@buxiudn/dsh-forge')
+  assert.equal(PACKAGE, manifest.name)
+  assert.equal(VERSION, manifest.version)
+  assert.equal(loaded[0].id, manifest.name)
+  assert.equal(client.__remote.package, manifest.name)
+  const patch = await readFile(new URL(manifest.dsh.bundle.patch, new URL('../', import.meta.url)), 'utf8')
+  const name = /^\s+name: '([^']+)'$/m.exec(patch)?.[1]
+  assert.equal(name, manifest.name)
+  assert.match(patch, /^\s+- id: forge-mode$/m)
+})
+
 test('Host and Client agree on every RPC endpoint, parameter, scope and HTTP route', () => {
   const hostByEndpoint = new Map(ROUTE_TABLE.map(entry => [entry.endpoint, entry]))
   const clientByEndpoint = new Map(clientRoutes.map(route => [route.endpoint, route]))
@@ -40,7 +54,7 @@ test('Host and Client agree on every RPC endpoint, parameter, scope and HTTP rou
 test('the typert descriptors are generated from the same route table', () => {
   assert.equal(forgeDescriptors.length, ROUTE_TABLE.length)
   for (const entry of ROUTE_TABLE) {
-    const descriptor = forgeDescriptors.find(item => item.id === `@kfz/dsh-forge-mode#${entry.endpoint}`)
+    const descriptor = forgeDescriptors.find(item => item.id === `@buxiudn/dsh-forge#${entry.endpoint}`)
     assert.ok(descriptor, entry.endpoint)
     assert.equal(descriptor.namespace, 'forgeMode')
     assert.equal(descriptor.method, entry.method)
@@ -51,6 +65,5 @@ test('the typert descriptors are generated from the same route table', () => {
 })
 
 test('the Client generates one descriptor per mirrored route', () => {
-  assert.equal(client.__remote.package, '@kfz/dsh-forge-mode')
   assert.equal(clientRoutes.length, ROUTE_TABLE.length)
 })

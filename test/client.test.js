@@ -170,7 +170,7 @@ const stage = (id, dependencies = []) => ({
 test('client module registers its six slots and renders every branch', async () => {
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) })
   const entry = await clientModule()
-  assert.equal(entry.id, '@kfz/dsh-forge-mode')
+  assert.equal(entry.id, '@buxiudn/dsh-forge')
   const mod = entry.factory(stubModule)
   assert.deepEqual(mod.inject, ['slots', 'locale', 'remote', 'remote.commands'])
   const registered = []
